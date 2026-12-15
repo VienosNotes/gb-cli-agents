@@ -138,6 +138,22 @@ let private pages (a:Args) fetch path =
         else fresh @ loop (page+1) (remaining-fresh.Length)
     loop 1 a.Limit
 
+// Some GitBucket versions return the created PR as a JSON-encoded string.
+let private createdPrUrl (response:JsonNode) =
+    let invalid () = fail 1 "Cannot confirm PR creation; check GitBucket before retrying"
+    let row =
+        match response with
+        | :? JsonValue as v when v.GetValueKind()=System.Text.Json.JsonValueKind.String ->
+            try JsonNode.Parse(v.GetValue<string>())
+            with :? System.Text.Json.JsonException -> invalid()
+        | other -> other
+    match row with
+    | :? JsonObject as o ->
+        match o["html_url"] with
+        | :? JsonValue as v when v.GetValueKind()=System.Text.Json.JsonValueKind.String && not (blank (value v)) -> value v
+        | _ -> invalid()
+    | _ -> invalid()
+
 let private work (a:Args) call =
     let issue = a.Kind="issue"
     let path = if issue then "/issues" else "/pulls"
@@ -176,14 +192,21 @@ let private work (a:Args) call =
             check (not (head.Contains ':')) "Use a branch in the same repository"
             payload["base"] <- str (a.Need "base")
             payload["head"] <- str head
-        call "POST" path payload |> showUrl
+        let created = call "POST" path payload
+        if issue then showUrl created
+        else printfn "%s" (createdPrUrl created)
     | "comment" -> call "POST" comments (json ["body",str a.Text]) |> showUrl
     | "edit" when issue ->
         let labels = detail+"/labels"
         match a.Opt "add-label",a.Opt "remove-label" with
         | Some name,None ->
             ensureLabel name
-            call "POST" labels (array [str name]) |> ignore
+            call "POST" labels (json [("labels",array [str name])]) |> ignore
+            let current =
+                try fetch labels |> items
+                with FailureCode(code,_) -> fail code "Label submitted; could not verify issue labels"
+            if not (current |> List.exists(fun l -> get "name" l=name)) then
+                fail 1 $"Label not present on issue #{a.Id} after update"
         | None,Some name ->
             check (name<>"." && name<>"..") "Invalid label"
             call "DELETE" (labels+"/"+escape name) null |> ignore

@@ -143,18 +143,35 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.http.calls[-1][-1], {"state": "closed"})
         self.cli("pr", "reopen", "3", code=2)
 
+    def test_pr_create_response(self):
+        args = ("pr", "create", "-B", "main", "-H", "fix", "-t", "test")
+        for response in (self.item, json.dumps(self.item)):
+            self.reply(response)
+            self.assertEqual(self.cli(*args).strip(), "web")
+        for response in ("invalid", "null", "[]", {}, {"html_url": 123}):
+            self.reply(response)
+            self.assertIn("check GitBucket before retrying", self.cli(*args, code=1))
+        self.assertEqual(len(self.http.calls), 7)
+        self.assertTrue(all(call[:2] == ("POST", "pulls") for call in self.http.calls))
+
     def test_state_and_labels(self):
         self.reply({}, self.item, {}, self.item)
         self.assertIn("Comment posted", self.cli("issue", "close", "3", "-c", "done", code=1))
         self.assertEqual(self.http.calls[0][1], "issues/3/comments?action=close")
         self.cli("issue", "reopen", "3", "-c", "again")
         labels = [{"name": "bug"}]
-        self.reply(labels, labels, labels, [])
+        self.reply(labels, labels, labels, [{"name": "existing"}, *labels], [])
         self.assertIn("bug", self.cli("label", "list"))
         self.cli("issue", "edit", "3", "--add-label", "bug")
-        self.assertEqual(self.http.calls[-1][-1], ["bug"])
+        self.assertEqual(self.http.calls[-2], ("POST", "issues/3/labels", "token secret", {"labels": ["bug"]}))
+        self.assertEqual(self.http.calls[-1][:2], ("GET", "issues/3/labels"))
         self.cli("issue", "edit", "3", "--remove-label", "bug")
         self.assertEqual(self.http.calls[-1][:2], ("DELETE", "issues/3/labels/bug"))
+        self.reply(labels, [], [{"name": "existing"}])
+        self.assertIn("not present", self.cli("issue", "edit", "3", "--add-label", "bug", code=1))
+        self.reply(labels, labels)
+        self.http.queue.append((500, {}))
+        self.assertIn("could not verify", self.cli("issue", "edit", "3", "--add-label", "bug", code=1))
 
     def test_milestones(self):
         m = dict(self.item, title="v1", description="unchanged", due_on="2027-01-01T00:00:00Z")
