@@ -231,6 +231,16 @@ let private work (a:Args) call =
             payload["state"] <- str state
         call "PATCH" detail payload |> showUrl
 
+let private deleteWikiClone (temp:DirectoryInfo) =
+    if OperatingSystem.IsWindows() then
+        // Git marks both packed and loose objects read-only. Never follow links
+        // from the checkout when changing attributes.
+        let options = EnumerationOptions(RecurseSubdirectories=true, IgnoreInaccessible=false,
+                                         AttributesToSkip=FileAttributes.ReparsePoint)
+        for file in temp.EnumerateFiles("*",options) do
+            if file.IsReadOnly then file.IsReadOnly <- false
+    temp.Delete(true)
+
 let private wiki (a:Args) api repo =
     let page = a.Id
     let put = a.Action="put"
@@ -265,7 +275,7 @@ let private wiki (a:Args) api repo =
                 printfn "%s" page
             else display a [json ["name",str page;"body",str (File.ReadAllText file)]]
     finally
-        temp.Delete(true)
+        deleteWikiClone temp
 
 let run a api =
     let repo = Auth.repo a api

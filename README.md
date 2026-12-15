@@ -86,6 +86,8 @@ gb wiki view Home
 
 ## 結合テスト
 
+`dotnet build` 後に `dotnet fsi tests/wiki.fsx` を実行すると、ローカルの Git リポジトリを使って Wiki の一覧、取得、更新、同じ内容の再送、一時クローンの削除を確認できます。実際の GitBucket への接続は不要です。
+
 Windows では `dotnet build` 後に `dotnet fsi tests/windows-credentials.fsx` を実行します。ループバックの模擬サーバーと一時的な汎用資格情報を使って登録、参照、更新、削除を確認します。
 
 Linux・WSL・macOS で `dotnet build` 後に `python3 tests/test_gb.py -v` を実行します。Python 3.9 以上の標準ライブラリ、ループバック HTTP、一時ホームと Git リポジトリを使用します。別のビルドを検証するときは `GB_TEST_BINARY` に実行ファイルを指定します。
