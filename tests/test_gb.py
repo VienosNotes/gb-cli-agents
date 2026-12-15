@@ -1,0 +1,252 @@
+"""Black-box tests. No external GitBucket, tokens or repositories needed."""
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+GB = Path(os.environ.get("GB_TEST_BINARY", Path(__file__).resolve().parents[1] /
+                         "src/bin/Debug/net10.0/gb")).resolve()
+PREFIX = "/gitbucket/api/v3/repos/team/app/"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.server.calls.append((self.command, self.path.removeprefix(PREFIX),
+                                  self.headers.get("Authorization"), json.loads(data) if data else None))
+        code, reply = self.server.queue.pop(0) if self.server.queue else (500, None)
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        if code == 302:
+            self.send_header("Location", "/unexpected")
+        self.end_headers()
+        if reply is not None:
+            self.wfile.write(json.dumps(reply).encode())
+
+    do_POST = do_PATCH = do_DELETE = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(os.name == "posix", "Temporary HOME and POSIX permission checks require Linux, WSL or macOS")
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.http = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.http.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.http.server_close)
+        cls.addClassCleanup(cls.http.shutdown)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.url = f"http://127.0.0.1:{self.http.server_port}/gitbucket"
+        self.env = dict(os.environ, HOME=tmp.name, GB_HOST=self.url, GB_TOKEN="secret",
+                        GITBUCKET_REPO="team/app", GIT_CONFIG_NOSYSTEM="1")
+        self.http.calls = []
+        self.http.queue = []
+        self.item = dict(number=3, title="検証", state="open", body="body", html_url="web")
+
+    def reply(self, *values):
+        self.http.queue += [(200, value) for value in values]
+
+    def cli(self, *args, stdin="", code=0):
+        result = subprocess.run([GB, *args], env=self.env, cwd=self.home, input=stdin,
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, code, (args, result.stderr, self.http.calls))
+        self.assertNotIn("secret", result.stdout + result.stderr)
+        if code:
+            self.assertFalse(result.stdout)
+            return result.stderr
+        self.assertFalse(result.stderr, result.stderr)
+        return result.stdout
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], env=self.env, cwd=self.home,
+                                       stderr=subprocess.PIPE, text=True).strip()
+
+    def init(self):
+        self.git("init", "-b", "main")
+        self.git("config", "--global", "user.name", "tester")
+        self.git("config", "--global", "user.email", "test@example.org")
+
+    def test_list(self):
+        self.reply([self.item], [dict(self.item, number=4)])
+        got = self.cli("-R", "team/app", "issue", "list", "-L", "2", "-l", "a b", "-a", "dev",
+                       "-m", "v1", "--json", "number,title,state")
+        self.assertEqual(json.loads(got), [dict(number=n, title="検証", state="OPEN") for n in (3, 4)])
+        self.assertEqual(self.http.calls[1], ("GET", "issues?state=open&labels=a%20b&assigned=dev&milestone=v1&page=2",
+                                              "token secret", None))
+        self.reply([])
+        self.assertEqual(self.cli("pr", "list", "--json", "title").strip(), "[]")
+
+    def test_anonymous_and_ci(self):
+        del self.env["GB_TOKEN"]
+        self.reply(self.item)
+        self.cli("issue", "view", "3")
+        self.assertIsNone(self.http.calls[-1][2])
+        self.cli("issue", "create", "-t", "bug", code=4)
+        self.env["GB_TOKEN"] = "secret"
+        self.cli("auth", "status", "--hostname", "other.example.org", code=2)
+        self.assertFalse((self.home / ".gb").exists())
+        self.assertEqual(len(self.http.calls), 1)
+
+    def test_ssh_remote_and_empty_result(self):
+        self.init()
+        self.git("remote", "add", "origin", "git@127.0.0.1:team/app.git")
+        del self.env["GITBUCKET_REPO"]
+        self.reply([])
+        self.cli("issue", "list")
+        self.assertTrue(self.http.calls[-1][1].startswith("issues?"))
+        self.http.queue.append((200, None))
+        self.assertIn("unknown", self.cli("pr", "comment", "3", "-b", "test", code=1))
+        self.assertEqual(len(self.http.calls), 2)
+
+    def test_comments(self):
+        self.reply(self.item, [dict(body="hi", user={"login": "dev"})], self.item)
+        result = self.cli("pr", "view", "3", "--json", "comments")
+        self.assertEqual(json.loads(result)["comments"][0]["author"], "dev")
+        self.assertEqual(self.http.calls[1][1], "issues/3/comments")
+        self.cli("issue", "view", "3")
+        self.assertEqual(len(self.http.calls), 3)
+        self.reply(self.item, self.item)
+        self.cli("pr", "comment", "3", "-F", "-", stdin="本文\n")
+        self.assertEqual(self.http.calls[-1][-1], {"body": "本文\n"})
+        self.cli("issue", "comment", "3", "-b", "text")
+
+    def test_create(self):
+        self.reply([{"name": "bug"}], [{"title": "v1", "number": 9}], self.item)
+        self.assertEqual(self.cli("issue", "create", "-l", "bug", "-t", "fix", "-m", "v1",
+                                  "-a", "dev").strip(), "web")
+        self.assertEqual(self.http.calls[-1][-1], dict(labels=["bug"], milestone=9, title="fix",
+                                                       assignees=["dev"], body=""))
+        self.reply([])
+        self.cli("issue", "create", "-t", "test", "-m", "missing", code=2)
+        self.assertEqual(self.http.calls[-1][0], "GET")
+        (self.home / "body").write_text("詳細")
+        self.reply(self.item, self.item, self.item, dict(merged=True))
+        self.cli("pr", "create", "-B", "main", "-H", "fix", "-t", "bug", "-F", "body")
+        self.assertEqual(self.http.calls[-1][-1], dict(title="bug", base="main", head="fix", body="詳細"))
+        self.cli("pr", "edit", "3", "-t", "fix")
+        self.assertEqual(self.http.calls[-1][-1], {"title": "fix"})
+        self.cli("pr", "close", "3")
+        self.assertEqual(self.http.calls[-1][-1], {"state": "closed"})
+        self.cli("pr", "reopen", "3", code=2)
+
+    def test_state_and_labels(self):
+        self.reply({}, self.item, {}, self.item)
+        self.assertIn("Comment posted", self.cli("issue", "close", "3", "-c", "done", code=1))
+        self.assertEqual(self.http.calls[0][1], "issues/3/comments?action=close")
+        self.cli("issue", "reopen", "3", "-c", "again")
+        labels = [{"name": "bug"}]
+        self.reply(labels, labels, labels, [])
+        self.assertIn("bug", self.cli("label", "list"))
+        self.cli("issue", "edit", "3", "--add-label", "bug")
+        self.assertEqual(self.http.calls[-1][-1], ["bug"])
+        self.cli("issue", "edit", "3", "--remove-label", "bug")
+        self.assertEqual(self.http.calls[-1][:2], ("DELETE", "issues/3/labels/bug"))
+
+    def test_milestones(self):
+        m = dict(self.item, title="v1", description="unchanged", due_on="2027-01-01T00:00:00Z")
+        self.reply(m, [m], m, m, m)
+        self.cli("milestone", "create", "-t", "v1", "--due-on", "2027-01-01")
+        self.assertEqual(self.http.calls[-1][-1]["due_on"], m["due_on"])
+        self.cli("milestone", "list")
+        self.cli("milestone", "view", "3")
+        self.cli("milestone", "close", "3")
+        self.assertEqual(self.http.calls[-1][-1], dict(title="v1", description="unchanged",
+                                                      due_on=m["due_on"], state="closed"))
+        self.reply(dict(m, state="closed"), m, dict(m, state="closed"), m)
+        self.cli("milestone", "edit", "3", "-t", "v2")
+        self.assertEqual(self.http.calls[-1][-1]["state"], "closed")
+        self.cli("milestone", "reopen", "3")
+        self.assertEqual(self.http.calls[-1][-1]["state"], "open")
+
+    def test_tags(self):
+        tag = {"ref": "refs/tags/a/b", "object": {"sha": "a"*40}}
+        self.reply([tag], tag, tag)
+        self.assertIn("a/b", self.cli("tag", "list"))
+        self.cli("tag", "view", "a/b")
+        self.assertEqual(self.http.calls[-1][1], "git/ref/tags/a/b")
+        self.cli("tag", "create", "a/b", "--target", "a"*40)
+        self.assertEqual(self.http.calls[-1][-1], {"ref": "refs/tags/a/b", "sha": "a"*40})
+
+    def test_errors(self):
+        self.cli("issue", "comment", "3", "-b", "", code=2)
+        self.cli("pr", "create", "-t", "x", code=2)
+        self.cli("issue", "list", "--json", "unknown", code=2)
+        self.cli("issue", "list", "--jq", ".", code=2)
+        self.assertFalse(self.http.calls)
+        for status, code in [(401, 4), (302, 1), (500, 1)]:
+            self.http.queue.append((status, "secret"))
+            self.cli("issue", "list", code=code)
+        self.assertEqual(len(self.http.calls), 3)
+        del self.env["GB_HOST"]
+        self.cli("issue", "list", code=2)
+
+    def test_login(self):
+        del self.env["GB_TOKEN"]
+        del self.env["GB_HOST"]
+        self.reply({"login": "alice"})
+        self.cli("auth", "login", "--url", self.url, "--with-token", stdin="secret\n")
+        path = self.home / ".gb/credential"
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.reply({"login": "alice"})
+        self.assertIn("alice", self.cli("auth", "status"))
+        self.assertEqual(self.http.calls[-1][2], "token secret")
+        self.http.queue.append((401, {}))
+        self.cli("auth", "login", "--url", self.url, "--with-token", stdin="invalid", code=4)
+        self.assertIn("secret", path.read_text())
+        path.chmod(0o644)
+        self.cli("auth", "status", code=2)
+        path.chmod(0o600)
+        self.init()
+        self.git("remote", "add", "origin", self.url+"/git/team/app.git")
+        del self.env["GITBUCKET_REPO"]
+        self.reply(self.item)
+        self.cli("issue", "view", "3")
+        self.assertEqual(self.http.calls[-1][1], "issues/3")
+        self.git("remote", "set-url", "origin", "git@example.org:team/app.git")
+        self.cli("issue", "view", "3", code=2)
+        self.env["GB_HOST"] = self.url
+        self.cli("auth", "logout")
+        self.assertFalse(path.exists())
+        path.symlink_to(self.home/"absent")
+        self.cli("auth", "status", code=2)
+
+    def test_diff(self):
+        self.init()
+        self.git("commit", "--allow-empty", "-m", "base")
+        base = self.git("rev-parse", "HEAD")
+        (self.home / "test").write_text("hello\n")
+        self.git("add", "test")
+        self.git("commit", "-m", "change")
+        pr = dict(base={"sha": base}, head={"sha": self.git("rev-parse", "HEAD")})
+        self.reply(pr, pr)
+        self.assertEqual(self.cli("pr", "diff", "3", "--name-only"), "test\n")
+        self.assertIn("+hello", self.cli("pr", "diff", "3"))
+
+    def test_wiki(self):
+        self.init()
+        (self.home / "Home.md").write_text("before")
+        self.git("add", "Home.md")
+        self.git("commit", "-m", "initial")
+        remote = self.home / "app.wiki.git"
+        self.git("clone", "--bare", ".", str(remote))
+        self.git("config", "--global", f"url.{remote.as_uri()}.insteadOf", self.url+"/git/team/app.wiki.git")
+        self.assertIn("Home", self.cli("wiki", "list"))
+        self.cli("wiki", "put", "Home", "-m", "test", "-b", "after")
+        self.assertEqual(self.cli("wiki", "view", "Home"), "after")
+        self.cli("wiki", "view", "../file", code=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

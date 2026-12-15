@@ -1,0 +1,66 @@
+# gb
+
+GitBucket の Issue と PR をターミナル、エージェント、Git フックから扱う F# / .NET 10 製 CLI。必要な情報だけをテキストまたは JSON で取得できます。
+
+## ビルド
+
+.NET 10 SDK でリポジトリのルートから実行します。Git の操作には PATH 上の `git` が必要です。
+
+```sh
+dotnet build
+dotnet run --project src -- --help
+```
+
+単体で配布するには対象 OS に合わせて発行し、出力先の `gb` または `gb.exe` を PATH の通った場所に配置します。
+
+```sh
+# Windows x64
+dotnet publish src/gb.fsproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
+
+# WSL / Linux x64
+dotnet publish src/gb.fsproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o publish/linux-x64
+```
+
+## ログインと最初の操作
+
+GitBucket の Account Settings → Applications で個人アクセストークンを発行します。設置先の URL は `/api/v3` を付けずに指定します。HTTPS を使用してください。ローカルでのテスト用にループバックのみ HTTP も許可します。
+
+```sh
+gb auth login --url https://git.example.jp/gitbucket
+gb auth status --hostname git.example.jp
+gb issue list -R team/app -L 5
+```
+
+**トークンは平文で保存されます。** WSL・Linux は `~/.gb/credential`、Windows は `%USERPROFILE%\.gb\credential` に個別に保存します。同じ OS ユーザーのプロセスから読み取れるので、必要な権限に限定したアカウントを使用してください。`gb auth logout --hostname git.example.jp` はローカルの登録だけを削除します。
+
+CI では `GB_HOST` に設置先の完全な URL、`GB_TOKEN` にシークレットを設定します。この場合、通常操作では保存済みの認証情報を読み書きしません。公開情報の読み取りには匿名でも利用できます。
+
+対象は `-R OWNER/REPO`、`GITBUCKET_REPO`、登録先に対応する Git の origin の順で選びます。別の Git サーバーの clone 内で使うときは `GB_HOST` と `-R` を両方指定してください。
+
+## コマンド例
+
+```sh
+gb issue list -m v1.2 -l bug --json number,title
+gb issue view 42 --comments
+gb issue create -t '空入力で例外' -F issue.md -l bug
+gb issue edit 42 --add-label confirmed
+gb issue close 42 -c '修正を確認しました'
+gb label list
+gb milestone create -t v1.2 --due-on 2027-01-31
+gb pr create -B main -H fix/42 -t '空入力を処理' -F pr.md
+gb pr diff 57 --name-only
+gb pr comment 57 -F review.md
+gb pr list --json number,title | jq -r '.[].title'
+gb tag list
+gb wiki view Home
+```
+
+- `gb issue --help` で操作一覧、`gb issue view --help` で指定可能な JSON 項目を確認できます。`--json` はカンマ区切りの項目指定が必須です。jq はパイプで使う場合のみ必要です。
+- 本文は `-b TEXT`、`-F FILE`、標準入力の `-F -` から選択します。一覧は既定 10 件。終了コードは成功 0、通信・操作失敗 1、引数・設定エラー 2、認証失敗 4 です。
+- Issue の編集は既存ラベルの追加・解除に限定しています。PR 差分には両ブランチの履歴がある clone が必要です。タグ作成は `gb tag create v1.2 --target <40桁のSHA>` で軽量タグだけを扱います。
+- Wiki は実験的な機能です。既存の `<設置先>/git/OWNER/REPO.wiki.git` を一時 clone します。`gb wiki put Home -F Home.md -m '更新'` は対象の Markdown を置換して push します。Git 側の HTTPS 認証とコミット用のユーザー設定が必要です。
+- 詳細な設計と将来の候補は[仕様書](docs/spec.md)を参照してください。社内 GitBucket のバージョンや権限による差は実機での確認が必要です。
+
+## 結合テスト
+
+Linux・WSL・macOS で `dotnet build` 後に `python3 tests/test_gb.py -v` を実行します。Python 3.9 以上の標準ライブラリ、ループバック HTTP、一時ホームと Git リポジトリを使用します。別のビルドを検証するときは `GB_TEST_BINARY` に実行ファイルを指定します。
