@@ -2,8 +2,6 @@ module Auth
 
 open System
 open System.IO
-open System.Security.AccessControl
-open System.Security.Principal
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open Common
@@ -16,33 +14,12 @@ let private windows = OperatingSystem.IsWindows()
 let private fileMode = UnixFileMode.UserRead ||| UnixFileMode.UserWrite
 let private dirMode = fileMode ||| UnixFileMode.UserExecute
 
-let private createDirectory () =
-    if windows then
-        use user = WindowsIdentity.GetCurrent()
-        let acl = DirectorySecurity()
-        acl.SetOwner(user.User)
-        acl.SetAccessRuleProtection(true,false)
-        let inheritFlags = InheritanceFlags.ContainerInherit ||| InheritanceFlags.ObjectInherit
-        acl.AddAccessRule(FileSystemAccessRule(user.User, FileSystemRights.FullControl,
-                                              inheritFlags, PropagationFlags.None, AccessControlType.Allow))
-        DirectoryInfo(folder).Create acl
-    else Directory.CreateDirectory(folder,dirMode) |> ignore
-
 let private validate (info:FileSystemInfo) mode =
     let error = "Unsafe credential path or permissions: " + info.FullName
     check (isNull info.LinkTarget) error
     if info.Exists then
         check (not (info.Attributes.HasFlag FileAttributes.ReparsePoint)) error
-        if windows then
-            use user = WindowsIdentity.GetCurrent()
-            let acl =
-                match info with
-                | :? DirectoryInfo as d -> d.GetAccessControl() :> FileSystemSecurity
-                | _ -> (info :?> FileInfo).GetAccessControl() :> FileSystemSecurity
-            check (acl.GetOwner(typeof<SecurityIdentifier>) = user.User) error
-            for rule in acl.GetAccessRules(true,true,typeof<SecurityIdentifier>) |> Seq.cast<FileSystemAccessRule> do
-                check (rule.AccessControlType=AccessControlType.Deny || rule.IdentityReference=user.User) error
-        else check (File.GetUnixFileMode(info.FullName)=mode) error
+        check (File.GetUnixFileMode(info.FullName)=mode) error
 
 let private verify () =
     check (not (blank home)) "User profile unavailable"
@@ -60,11 +37,11 @@ let private save (entries:JsonObject) =
     verify()
     if entries.Count=0 then File.Delete path
     else
-        if not (Directory.Exists folder) then createDirectory()
+        if not (Directory.Exists folder) then Directory.CreateDirectory(folder,dirMode) |> ignore
         verify()
         let temp = Path.Combine(folder,Path.GetRandomFileName())
         let options = FileStreamOptions(Mode=FileMode.CreateNew,Access=FileAccess.Write,Share=FileShare.None)
-        if not windows then options.UnixCreateMode <- Nullable fileMode
+        options.UnixCreateMode <- Nullable fileMode
         use stream = new FileStream(temp,options)
         try
             validate (FileInfo temp) fileMode
@@ -119,8 +96,7 @@ let repo (a:Args) api =
     check (parts.Length=2 && parts |> Array.forall(fun p -> not (blank p || p="." || p=".." || p.Contains '\\'))) "Expected OWNER/REPO"
     parts |> Array.map escape |> String.concat "/"
 
-let private select (a:Args) (entries:JsonObject) =
-    let roots = entries |> Seq.map (fun p -> p.Key) |> Seq.toList
+let private select (a:Args) (roots:string list) =
     check (not (a.Has "hostname" && a.Has "url")) "Choose --hostname or --url"
     let explicitHost = a.Opt "hostname" |> Option.orElseWith(fun () -> a.Opt "url")
     match explicitHost |> Option.orElseWith(fun () -> env "GB_HOST") with
@@ -161,38 +137,55 @@ let connect (a:Args) =
     if envToken.IsSome && not managing then
         check ((env "GB_HOST").IsSome) "GB_TOKEN requires GB_HOST"
     // A CI token must never be redirected by an installation path in local settings.
-    let entries = if envToken.IsSome && not managing then JsonObject() else load()
-    let url = select a entries
-    let saved = entries[url]
+    let useEnv = envToken.IsSome && not managing
+    let entries = if useEnv || windows then JsonObject() else load()
+    let roots =
+        if useEnv then []
+        elif windows then WindowsCredentials.roots()
+        else entries |> Seq.map (fun p -> p.Key) |> Seq.toList
+    let url = select a roots
+    let saved =
+        if useEnv then None
+        elif windows then WindowsCredentials.read url
+        elif isNull entries[url] then None
+        else Some(required "login" entries[url],required "token" entries[url])
+    let storage = if windows then "Windows Credential Manager" else "plaintext " + path
     let target = Uri url
     if target.Scheme="http" && not target.IsLoopback then
         if a.Kind="auth" && a.Action="login" then
             check (a.Has "allow-http") "HTTP sends the token unencrypted. Use HTTPS or explicitly pass --allow-http to gb auth login"
             eprintfn "Warning: HTTP sends your token unencrypted to %s" url
         else
-            check (not (isNull saved)) "Use HTTPS or register this URL with gb auth login --allow-http. GB_TOKEN requires HTTPS outside loopback"
+            check saved.IsSome "Use HTTPS or register this URL with gb auth login --allow-http. GB_TOKEN requires HTTPS outside loopback"
     let token,source =
         match envToken with
         | Some t when not managing ->
-            check (url=select {a with Flags=Map.empty} entries) "GB_HOST differs from requested host"
+            check (url=select {a with Flags=Map.empty} roots) "GB_HOST differs from requested host"
             Some t,"GB_TOKEN"
-        | _ when not (isNull saved) -> Some(required "token" saved),"plaintext " + path
-        | _ -> None,"anonymous"
+        | _ ->
+            match saved with
+            | Some(_,t) -> Some t,storage
+            | None -> None,"anonymous"
     let api = {Root=url; Token=token}
     let who auth = request auth "GET" "/user" null |> required "login"
     match a.Kind,a.Action with
     | "auth","login" ->
-        check (entries |> Seq.forall(fun p -> p.Key=url || (Uri p.Key).Authority<>(Uri url).Authority)) "Log out of the other installation on this host first"
+        check (roots |> List.forall(fun r -> r=url || (Uri r).Authority<>(Uri url).Authority)) "Log out of the other installation on this host first"
         let t = inputToken a
         check (not (blank t)) "Empty token"
         let login = who {api with Token=Some t}
-        check (isNull saved || get "login" saved=login) "Log out before switching users"
-        entries[url] <- json ["login",str login; "token",str t]
-        save entries
-        printfn "%s %s (plaintext %s)" url login path
+        check (saved |> Option.forall (fun (user,_) -> user=login)) "Log out before switching users"
+        if windows then WindowsCredentials.write url login t
+        else
+            entries[url] <- json ["login",str login; "token",str t]
+            save entries
+        printfn "%s %s (%s)" url login storage
     | "auth","logout" ->
-        check (entries.Remove url) "No saved login for this host"
-        save entries
+        check saved.IsSome "No saved login for this host"
+        if windows then WindowsCredentials.delete url
+        else
+            entries.Remove url |> ignore
+            save entries
         printfn "Removed local login for %s" url
         if envToken.IsSome then eprintfn "GB_TOKEN is still set"
     | "auth","status" ->

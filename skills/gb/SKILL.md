@@ -8,7 +8,7 @@ description: GitBucket の Issue・PR の調査、レビュー、起票、コメ
 ## 対象を決める
 
 - 対象の clone 内では Git の origin からリポジトリを推定できる。指定の優先順は `-R OWNER/REPO`、`GITBUCKET_REPO`、origin。複数の接続先があるときは `GB_HOST` に設置先の URL を明示する。書き込み前に対象と依頼範囲を照合する。
-- 認証の確認には `gb auth status` を使う。`GB_TOKEN` を使う環境では `GB_HOST` も必要。資格情報ファイルやトークンの値を表示しない。
+- 認証の確認には `gb auth status` を使う。`GB_TOKEN` を使う環境では `GB_HOST` も必要。資格情報ファイルやトークンの値を表示しない。Windows ではログインした本人の資格情報マネージャーを使う。別ユーザーのサンドボックスで Win32 エラー 1312 が出た場合は本人のセッションで実行し、旧ファイルのアクセス権は変更しない。
 - ループバック以外の HTTP 接続には、利用者が `gb auth login --url http://git.example.jp:8080 --allow-http` で登録した URL を使う。トークンが平文で流れるため、HTTPS の接続失敗時に自動で HTTP に切り替えない。`GB_TOKEN` ではループバック以外の HTTP 接続はできない。
 - 使い方に迷ったら `gb issue --help` や `gb pr view --help` のように該当階層だけ確認する。GitHub CLI のコマンドやオプションがすべて使えるとは限らない。
 

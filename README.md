@@ -31,7 +31,11 @@ gb auth status --hostname git.example.jp
 gb issue list -R team/app -L 5
 ```
 
-**トークンは平文で保存されます。** WSL・Linux は `~/.gb/credential`、Windows は `%USERPROFILE%\.gb\credential` に個別に保存します。同じ OS ユーザーのプロセスから読み取れるので、必要な権限に限定したアカウントを使用してください。`gb auth logout --hostname git.example.jp` はローカルの登録だけを削除します。
+Windows では資格情報マネージャーの「汎用資格情報」に保存します。WSL・Linux・macOS では `~/.gb/credential` に平文で保存します。同じ OS ユーザーのプロセスから読み取れるので、必要な権限に限定したアカウントを使用してください。`gb auth logout --hostname git.example.jp` はローカルの登録だけを削除します。
+
+**旧 Windows 版からの更新時は再ログインが必要です。** 旧ファイル `%USERPROFILE%\.gb\credential` は自動移行も削除もしません。各接続先に再ログインし、`gb auth status` で `Windows Credential Manager` と表示されることを確認してから、不要になった旧ファイルを削除してください。旧トークンを使わない場合は GitBucket 側でも失効させてください。
+
+Windows の別ユーザーで動くサンドボックスからは本人の登録を利用できません。Win32 エラー 1312 が出た場合は、ログインに使った Windows ユーザーの通常の端末で実行してください。資格情報マネージャーの利用に失敗しても平文保存には切り替わりません。
 
 CI では `GB_HOST` に設置先の完全な URL、`GB_TOKEN` にシークレットを設定します。この場合、通常操作では保存済みの認証情報を読み書きしません。公開情報の読み取りには匿名でも利用できます。
 
@@ -81,5 +85,7 @@ gb wiki view Home
 `$gb を使って未解決の Issue を 5 件、番号と件名だけ表示して` のように依頼できます。誤操作や想定外の結果があった場合は、解決済みでもエージェントが会話内で「gb フィードバック」として報告します。
 
 ## 結合テスト
+
+Windows では `dotnet build` 後に `dotnet fsi tests/windows-credentials.fsx` を実行します。ループバックの模擬サーバーと一時的な汎用資格情報を使って登録、参照、更新、削除を確認します。
 
 Linux・WSL・macOS で `dotnet build` 後に `python3 tests/test_gb.py -v` を実行します。Python 3.9 以上の標準ライブラリ、ループバック HTTP、一時ホームと Git リポジトリを使用します。別のビルドを検証するときは `GB_TEST_BINARY` に実行ファイルを指定します。
