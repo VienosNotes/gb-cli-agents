@@ -83,7 +83,7 @@ let private acceptsRepo kind = kind<>"auth" && kind<>"repo"
 
 let help kind action =
     if kind="" then
-        printfn "gb [-R OWNER/REPO] <auth|repo|issue|pr|label|milestone|tag|wiki> <command> [options]\nExample: gb issue list -L 5 --json number,title\nUse gb <group> --help"
+        printfn "gb [-R OWNER/REPO] <auth|repo|issue|pr|label|milestone|tag|wiki> <command> [options]\n  -v, --version  Show version and commit hash\nExample: gb issue list -L 5 --json number,title\nUse gb <group> --help"
     else
         let matches = commands |> List.filter(fun (k,a,_,_) -> k=kind && (action="" || a=action))
         check (not matches.IsEmpty) "Unknown command"

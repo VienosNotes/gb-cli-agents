@@ -30,7 +30,7 @@ dotnet publish src/gb.fsproj -c Release -r win-x64 --self-contained true -p:Publ
 dotnet publish src/gb.fsproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o publish/linux-x64
 ```
 
-出力先の `gb.exe` または `gb` を PATH の通ったディレクトリに置き、`gb --help` で確認してください。
+出力先の `gb.exe` または `gb` を PATH の通ったディレクトリに置いてください。`gb -v` または `gb --version` でバージョンとビルド時のコミットハッシュを、`gb --help` でコマンド一覧を確認できます。
 
 ## クイックスタート
 

@@ -80,6 +80,15 @@ class Tests(unittest.TestCase):
         self.git("config", "--global", "user.name", "tester")
         self.git("config", "--global", "user.email", "test@example.org")
 
+    def test_version(self):
+        del self.env["GB_HOST"]
+        self.env["PATH"] = ""
+        version = self.cli("--version")
+        self.assertEqual(self.cli("-v"), version)
+        self.assertRegex(version, r"^gb v1\.0 \((?:[0-9a-f]{40}|[0-9a-f]{64}|unknown commit)\)\n$")
+        self.assertIn("--version", self.cli("--help"))
+        self.assertFalse(self.http.calls)
+
     def test_repo_list_view(self):
         repo = dict(name="app", full_name="team/app", description="説明", private=True,
                     default_branch="main", html_url="web", clone_url="git")
