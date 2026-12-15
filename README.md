@@ -61,6 +61,12 @@ gb wiki view Home
 - Wiki は実験的な機能です。既存の `<設置先>/git/OWNER/REPO.wiki.git` を一時 clone します。`gb wiki put Home -F Home.md -m '更新'` は対象の Markdown を置換して push します。Git 側の HTTPS 認証とコミット用のユーザー設定が必要です。
 - 詳細な設計と将来の候補は[仕様書](docs/spec.md)を参照してください。社内 GitBucket のバージョンや権限による差は実機での確認が必要です。
 
+## エージェント用スキル
+
+[gb スキル](skills/gb/SKILL.md)を配布用に同梱しています。Codex で使う場合は `gb` を PATH に配置し、`skills/gb` ディレクトリごと利用先の `.agents/skills/gb` またはユーザーの `~/.codex/skills/gb` にコピーしてください。
+
+`$gb を使って未解決の Issue を 5 件、番号と件名だけ表示して` のように依頼できます。誤操作や想定外の結果があった場合は、解決済みでもエージェントが会話内で「gb フィードバック」として報告します。
+
 ## 結合テスト
 
 Linux・WSL・macOS で `dotnet build` 後に `python3 tests/test_gb.py -v` を実行します。Python 3.9 以上の標準ライブラリ、ループバック HTTP、一時ホームと Git リポジトリを使用します。別のビルドを検証するときは `GB_TEST_BINARY` に実行ファイルを指定します。

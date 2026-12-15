@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitBucket CLI (gb)"
+  short_description: "gb で GitBucket の Issue・PR を操作し、誤操作や想定外の結果を報告する"
+  default_prompt: "$gb を使って、このリポジトリの未解決 Issue を 5 件、番号と件名だけで表示してください。"
