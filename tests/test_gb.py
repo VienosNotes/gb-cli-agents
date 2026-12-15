@@ -57,13 +57,13 @@ class Tests(unittest.TestCase):
     def reply(self, *values):
         self.http.queue += [(200, value) for value in values]
 
-    def cli(self, *args, stdin="", code=0, warning=None):
+    def cli(self, *args, stdin="", code=0, warning=None, failure_stdout=""):
         result = subprocess.run([GB, *args], env=self.env, cwd=self.home, input=stdin,
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, code, (args, result.stderr, self.http.calls))
         self.assertNotIn("secret", result.stdout + result.stderr)
         if code:
-            self.assertFalse(result.stdout)
+            self.assertEqual(result.stdout, failure_stdout)
             return result.stderr
         if warning:
             self.assertIn(warning, result.stderr)
@@ -79,6 +79,63 @@ class Tests(unittest.TestCase):
         self.git("init", "-b", "main")
         self.git("config", "--global", "user.name", "tester")
         self.git("config", "--global", "user.email", "test@example.org")
+
+    def test_repo_create(self):
+        user = {"login": "alice"}
+        personal = {"full_name": "alice/tool", "html_url": "web"}
+        self.reply(user, personal)
+        self.assertEqual(self.cli("repo", "create", "tool").strip(), "web")
+        self.assertEqual(self.http.calls, [
+            ("GET", "/gitbucket/api/v3/user", "token secret", None),
+            ("POST", "/gitbucket/api/v3/user/repos", "token secret",
+             dict(name="tool", description="", private=True, auto_init=False))])
+        self.reply(user, personal)
+        self.cli("repo", "create", "alice/tool", "--private")
+        self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/user/repos")
+        self.reply(user, {"full_name": "team/c++", "html_url": "team-web"})
+        self.cli("repo", "create", "team/c++", "--public", "-d", "説明", "--add-readme")
+        self.assertEqual(self.http.calls[-1], ("POST", "/gitbucket/api/v3/orgs/team/repos",
+                         "token secret", dict(name="c++", private=False, description="説明", auto_init=True)))
+        self.reply(user, {"message": "already exists"})
+        self.cli("repo", "create", "tool", "--clone", code=1)
+        self.assertFalse((self.home / "tool").exists())
+
+    def test_repo_validation(self):
+        for name in ("../app", "owner/..", "repo.git", "app.wiki", "a/b/c", "_bad", "a"*101):
+            self.cli("repo", "create", name, code=2)
+        self.cli("repo", "create", "tool", "--public", "--private", code=2)
+        self.cli("repo", "clone", "app", code=2)
+        self.cli("repo", "clone", "https://other.invalid/foo", code=2)
+        self.cli("repo", "clone", "team/app", "-R", "other/app", code=2)
+        (self.home / "tool").write_text("keep")
+        self.cli("repo", "create", "tool", "--clone", code=2)
+        self.cli("repo", "clone", "team/app", "tool", code=2)
+        self.assertEqual((self.home / "tool").read_text(), "keep")
+        del self.env["GB_TOKEN"]
+        self.cli("repo", "create", "tool", code=4)
+        self.assertFalse(self.http.calls)
+
+    def test_repo_clone(self):
+        self.init()
+        (self.home / "README.md").write_text("hello")
+        self.git("add", "README.md")
+        self.git("commit", "-m", "initial")
+        remote = self.home / "remote.git"
+        self.git("clone", "--bare", ".", str(remote))
+        url = self.url + "/git/team/app.git"
+        self.git("config", "--global", f"url.{remote.as_uri()}.insteadOf", url)
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        self.cli("repo", "clone", "team/app", "my checkout")
+        self.assertFalse(self.http.calls)
+        self.reply({"login": "team"}, {"full_name": "team/app", "html_url": "web"})
+        self.cli("repo", "create", "app", "--clone")
+        for dest in ("my checkout", "app"):
+            self.assertEqual((self.home / dest / "README.md").read_text(), "hello")
+            self.assertEqual(self.git("-C", dest, "config", "remote.origin.url"), url)
+        self.cli("repo", "clone", "team/app", code=2)
+        self.reply({"login": "team"}, {"full_name": "team/missing", "html_url": "web"})
+        self.assertIn("Repository created", self.cli("repo", "create", "missing", "--clone",
+                                                     code=1, failure_stdout="web\n"))
 
     def test_list(self):
         self.reply([self.item], [dict(self.item, number=4)])

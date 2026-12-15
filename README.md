@@ -54,6 +54,24 @@ gb issue list -R team/app -L 5
 
 許可は登録した URL に限り、`gb auth logout` で解除されます。通常の操作ではフラグは不要です。再ログイン時は再度指定してください。`GB_TOKEN` を使う場合、ループバック以外では登録済みの接続先でも HTTPS が必要です。
 
+## リポジトリの作成と clone
+
+```sh
+# 自分の非公開リポジトリを作成し、README で初期化して clone
+gb repo create my-app --add-readme --clone
+
+# 作成権限のあるグループに公開リポジトリを作成
+gb repo create team/demo --public -d 'サンプルアプリ'
+
+# 既存リポジトリを取得。保存先を省略すると app ディレクトリに入る
+gb repo clone team/app
+gb repo clone team/app ./local-app
+```
+
+`create` は既定で非公開（`--private`）です。`--public` を指定した場合だけ公開します。`--add-readme` を省略すると空のリポジトリを作成します。所有者を省略するか自分のログイン名を指定すると個人用、それ以外はグループ用です。
+
+両コマンドとも対象は位置引数で指定し、`-R` と `GITBUCKET_REPO` は使いません。接続先を明示するときは `GB_HOST` を設定してください。作成には API の認証、clone には Git 側の認証を使います。保存先には新規または空のディレクトリを指定できます。作成後に clone だけ失敗した場合は、表示された URL を確認して `gb repo clone OWNER/REPO` で再試行してください。
+
 ## コマンド例
 
 ```sh

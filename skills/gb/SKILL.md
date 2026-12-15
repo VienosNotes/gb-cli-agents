@@ -1,6 +1,6 @@
 ---
 name: gb
-description: GitBucket の Issue・PR の調査、レビュー、起票、コメント、状態変更や、ラベル・マイルストーン・タグ・Wiki の操作に CLI の gb を使う。GitBucket 上の作業や gb の利用を依頼されたときに適用する。
+description: GitBucket のリポジトリ作成・clone、Issue・PR の調査、レビュー、起票、コメント、状態変更や、ラベル・マイルストーン・タグ・Wiki の操作に CLI の gb を使う。GitBucket 上の作業や gb の利用を依頼されたときに適用する。
 ---
 
 # GitBucket を gb で操作する
@@ -11,6 +11,11 @@ description: GitBucket の Issue・PR の調査、レビュー、起票、コメ
 - 認証の確認には `gb auth status` を使う。`GB_TOKEN` を使う環境では `GB_HOST` も必要。資格情報ファイルやトークンの値を表示しない。Windows ではログインした本人の資格情報マネージャーを使う。別ユーザーのサンドボックスで Win32 エラー 1312 が出た場合は本人のセッションで実行し、旧ファイルのアクセス権は変更しない。
 - ループバック以外の HTTP 接続には、利用者が `gb auth login --url http://git.example.jp:8080 --allow-http` で登録した URL を使う。トークンが平文で流れるため、HTTPS の接続失敗時に自動で HTTP に切り替えない。`GB_TOKEN` ではループバック以外の HTTP 接続はできない。
 - 使い方に迷ったら `gb issue --help` や `gb pr view --help` のように該当階層だけ確認する。GitHub CLI のコマンドやオプションがすべて使えるとは限らない。
+
+## リポジトリを作成・取得する
+
+- `gb repo create [OWNER/]NAME` は既定で非公開。自分以外の OWNER はグループとして扱う。公開を依頼された場合は `--public`、README 初期化は `--add-readme`、作成後の取得は `--clone` を使う。
+- `gb repo clone OWNER/REPO [DIRECTORY]` は Git の認証を使う。作成後の clone だけが失敗した場合は、作成を繰り返さず clone を再試行する。どちらも `-R` は使わない。
 
 ## 必要な情報だけ取得する
 

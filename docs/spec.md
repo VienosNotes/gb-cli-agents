@@ -14,6 +14,12 @@
 
 「タグ」はコミットを指す Git タグと解釈する。課題の分類には GitBucket のラベルを使う。リリース記事・添付ファイルの管理、ブランチ操作、管理者向け機能は初版の対象外。
 
+### リポジトリの作成と取得
+
+- `gb repo create [OWNER/]NAME [--private|--public] [-d TEXT] [--add-readme] [--clone]` は [GitBucket のリポジトリ API](https://github.com/gitbucket/gitbucket/blob/master/src/main/scala/gitbucket/core/controller/api/ApiRepositoryControllerBase.scala) を使う。`GET /user` で本人を判定し、個人用は `POST /user/repos`、グループ用は `POST /orgs/{owner}/repos` を呼ぶ。既定は非公開で、README の初期化は明示した場合だけ行う。作成後に URL を表示し、`--clone` があれば続けて取得する。
+- `gb repo clone OWNER/REPO [DIRECTORY]` は選択された設置先の `/git/OWNER/REPO.git` を Git で取得し、保存先の絶対パスを表示する。既定の保存先は REPO。既存の空でないディレクトリには書き込まない。API トークンを Git に渡さない。
+- いずれも接続先は通常の選択に従い、対象のリポジトリ名は位置引数のみから決める。作成後の clone が失敗した場合はエラー終了し、作成済みのリポジトリを残す。
+
 ## 2. 想定する作業
 
 以下は同じリポジトリでの利用例。番号は例示。本文や差分は必要になった時点で取得する。

@@ -277,7 +277,51 @@ let private wiki (a:Args) api repo =
     finally
         deleteWikiClone temp
 
-let run a api =
+let private repository (a:Args) api =
+    let valid (part:string) =
+        Regex.IsMatch(part,@"\A[A-Za-z0-9+_.-]+\z") && part<>"." && part<>".." &&
+        not (part.EndsWith(".git",StringComparison.OrdinalIgnoreCase))
+    let owner,name =
+        match a.Id.Split('/') with
+        | [|name|] when a.Action="create" && valid name -> None,name
+        | [|owner;name|] when valid owner && valid name -> Some owner,name
+        | _ -> usage "Expected [OWNER/]NAME for create or OWNER/REPO for clone"
+    let destination = defaultArg a.Directory name
+    if a.Action="create" then
+        check (name.Length<=100 && not (name.StartsWith "_" || name.StartsWith "-" ||
+               name.EndsWith(".wiki",StringComparison.OrdinalIgnoreCase))) "Invalid GitBucket repository name"
+    let clone fullName =
+        let url = api.Root + "/git/" + fullName + ".git"
+        let code,_ = gitAt Environment.CurrentDirectory ["clone";"--";url;destination]
+        if code<>0 then
+            let prefix = if a.Action="create" then "Repository created, but clone failed" else "Clone failed"
+            fail 1 $"{prefix}; check Git credentials and destination: {destination}"
+        printfn "%s" (Path.GetFullPath destination)
+    if a.Action="clone" || a.Has "clone" then
+        check (not (blank destination)) "Empty clone destination"
+        check (not (File.Exists destination || (Directory.Exists destination &&
+               not (Directory.EnumerateFileSystemEntries(destination) |> Seq.isEmpty)))) "Clone destination must be new or empty"
+    if a.Action="clone" then clone a.Id
+    else
+        if api.Token.IsNone then fail 4 "Run gb auth login before creating a repository"
+        let login = request api "GET" "/user" null |> required "login"
+        let account = defaultArg owner login
+        check (valid account) "Invalid repository owner"
+        let path = if account=login then "/user/repos" else $"/orgs/{escape account}/repos"
+        let payload = json [
+            "name",str name
+            "description",str (defaultArg (a.Opt "description") "")
+            "private",JsonValue.Create(not (a.Has "public"))
+            "auto_init",JsonValue.Create(a.Has "add-readme") ]
+        let created = request api "POST" path payload
+        let fullName = account + "/" + name
+        if get "full_name" created<>fullName || blank (get "html_url" created) then
+            fail 1 "Cannot confirm repository creation; check the name and GitBucket before retrying"
+        printfn "%s" (get "html_url" created)
+        if a.Has "clone" then clone fullName
+
+let run (a:Args) api =
+    if a.Kind="repo" then repository a api else
     let repo = Auth.repo a api
     let call verb path body = request api verb ("/repos/"+repo+path) body
     match a.Kind with

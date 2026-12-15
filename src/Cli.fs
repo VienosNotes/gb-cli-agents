@@ -5,6 +5,7 @@ open System.IO
 open Common
 
 let options = [
+    "private","",""; "public","",""; "description","d","TEXT"; "add-readme","",""; "clone","",""
     "repo","R","OWNER/REPO"; "title","t","TITLE"; "body","b","TEXT"; "body-file","F","FILE|-"
     "limit","L","COUNT"; "state","s","open|closed|all"; "json","","FIELDS"
     "comment","c","TEXT"; "label","l","LABEL"; "assignee","a","LOGIN"; "milestone","m","TITLE"
@@ -14,6 +15,8 @@ let options = [
 ]
 
 let commands = [
+    "repo","create","[OWNER/]NAME","private public description add-readme clone"
+    "repo","clone","OWNER/REPO [DIRECTORY]",""
     "auth","login","","hostname url with-token allow-http"
     "auth","status","","hostname"
     "auth","logout","","hostname"
@@ -65,16 +68,18 @@ let positive (s:string) =
 
 type Args = {
     Kind:string; Action:string; Id:string; Flags:Map<string,string>
-    Fields:string list; Limit:int; Body:string option
+    Fields:string list; Limit:int; Body:string option; Directory:string option
 } with
     member a.Has key = a.Flags.ContainsKey key
     member a.Opt key = a.Flags.TryFind key
     member a.Need key = a.Opt key |> Option.defaultWith (fun () -> usage $"Missing --{key}")
     member a.Text = a.Body |> Option.filter (blank >> not) |> Option.defaultWith (fun () -> usage "Provide non-empty -b TEXT or -F FILE|-")
 
+let private acceptsRepo kind = kind<>"auth" && kind<>"repo"
+
 let help kind action =
     if kind="" then
-        printfn "gb [-R OWNER/REPO] <auth|issue|pr|label|milestone|tag|wiki> <command> [options]\nExample: gb issue list -L 5 --json number,title\nUse gb <group> --help"
+        printfn "gb [-R OWNER/REPO] <auth|repo|issue|pr|label|milestone|tag|wiki> <command> [options]\nExample: gb issue list -L 5 --json number,title\nUse gb <group> --help"
     else
         let matches = commands |> List.filter(fun (k,a,_,_) -> k=kind && (action="" || a=action))
         check (not matches.IsEmpty) "Unknown command"
@@ -82,14 +87,18 @@ let help kind action =
             printfn "gb %s %s %s" k a id
             let names = opts.Split ' '
             for key,short,arg in options do
-                if Array.contains key names || (key="repo" && k<>"auth") then
+                if Array.contains key names || (key="repo" && acceptsRepo k) then
                     let alias = if short="" then "" else "-" + short + ", "
                     printfn "  %s--%s %s" alias key arg
                     if key="json" then printfn "    comma-separated: %s" (fields k a)
                     if key="allow-http" then printfn "    Allow this HTTP URL. The token will be sent unencrypted."
+                    if key="private" then printfn "    Create a private repository (default)."
+                    if key="clone" then printfn "    Clone into NAME after creation using Git credentials."
             let example =
                 match k,a with
                 | "auth","login" -> " --hostname git.example.jp"
+                | "repo","create" -> " my-app --private --add-readme --clone"
+                | "repo","clone" -> " team/app ./local-app"
                 | "pr","create" -> " -B main -H fix -t Fix"
                 | "tag","create" -> " v1 --target <full-sha>"
                 | _,"create" -> " -t v1"
@@ -138,8 +147,10 @@ let parse argv =
             commands |> List.tryFind(fun (k,a,_,_) -> k=kind && a=action)
             |> Option.defaultWith(fun () -> usage "Unknown command; see gb --help")
         for key in flags.Keys do
-            check ((key="repo" && kind<>"auth") || Array.contains key (opts.Split ' ')) $"Unexpected --{key}"
-        check (pos.Length = (if id="" then 2 else 3)) $"Usage: gb {kind} {action} {id} [options]"
+            check ((key="repo" && acceptsRepo kind) || Array.contains key (opts.Split ' ')) $"Unexpected --{key}"
+        let clone = kind="repo" && action="clone"
+        check (pos.Length = (if id="" then 2 else 3) || (clone && pos.Length=4)) $"Usage: gb {kind} {action} {id} [options]"
+        check (not (has "private" && has "public")) "Choose --private or --public"
         let ident = if id="N" then string (positive (at 2)) else at 2
         if has "state" then check (List.contains flags["state"] ["open";"closed";"all"]) "Expected open, closed or all"
         let selected =
@@ -154,4 +165,5 @@ let parse argv =
             | Some path -> Some(File.ReadAllText path)
             | None -> flags.TryFind "body"
         Some { Kind=kind; Action=action; Id=ident; Flags=flags; Body=body; Fields=selected
+               Directory=List.tryItem 3 pos
                Limit=flags.TryFind "limit" |> Option.map positive |> Option.defaultValue 10 }
