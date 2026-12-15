@@ -340,6 +340,77 @@ class Tests(unittest.TestCase):
         del self.env["GB_HOST"]
         self.cli("issue", "list", code=2)
 
+    def interactive_login(self, steps, code):
+        import pty
+        import select
+        import time
+        master, slave = pty.openpty()
+        try:
+            with subprocess.Popen([GB, "auth", "login"], cwd=self.home, env=self.env,
+                                  stdin=slave, stdout=slave, stderr=slave) as proc:
+                output = b""
+                try:
+                    for expected, answer in steps:
+                        start = len(output)
+                        deadline = time.monotonic() + 5
+                        while expected.encode() not in output[start:]:
+                            if not select.select([master], [], [], max(0, deadline-time.monotonic()))[0]:
+                                self.fail((expected, output))
+                            output += os.read(master, 4096)
+                        os.write(master, answer.encode() + b"\r")
+                    self.assertEqual(proc.wait(timeout=5), code, output)
+                    while select.select([master], [], [], 0)[0]:
+                        output += os.read(master, 4096)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                self.assertNotIn(b"secret", output)
+                return output.decode()
+        finally:
+            os.close(slave)
+            os.close(master)
+
+    def test_login_origin(self):
+        self.init()
+        del self.env["GB_HOST"], self.env["GB_TOKEN"]
+        url = "http://git.example.invalid:8080/context/gitbucket"
+        self.env.update(http_proxy=self.url.split("/gitbucket")[0], no_proxy="", NO_PROXY="")
+        self.git("remote", "add", "origin", url+"/git/team/app.git")
+        self.assertIn("GB_HOST", self.cli("auth", "login", "--with-token", "--allow-http",
+                                          stdin="secret", code=2))
+        self.cli("auth", "login", code=2)
+        self.assertFalse(self.http.calls)
+        output = self.interactive_login([("[Y/n]", ""), ("[y/N]", "")], 2)
+        self.assertIn(url, output)
+        self.assertNotIn("Personal access token", output)
+        self.assertFalse(self.http.calls)
+        self.reply({"login": "alice"})
+        self.interactive_login([("[Y/n]", "y"), ("[y/N]", "yes"),
+                                ("Personal access token:", "secret")], 0)
+        self.assertEqual(self.http.calls, [("GET", url+"/api/v3/user", "token secret", None)])
+        self.cli("auth", "logout")
+        self.git("remote", "set-url", "origin", "https://git.example.invalid/git/team/app.git")
+        self.env.update(no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        self.reply({"login": "alice"})
+        output = self.interactive_login([("[Y/n]", "n"), ("GitBucket URL:", self.url),
+                                         ("Personal access token:", "secret")], 0)
+        self.assertIn("origin: https://git.example.invalid\n", output.replace("\r", ""))
+        self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/user")
+
+    def test_login_fallback(self):
+        self.init()
+        del self.env["GB_HOST"], self.env["GB_TOKEN"]
+        self.git("remote", "add", "origin", "git@example.invalid:team/app.git")
+        for url in ("git@example.invalid:team/app.git", "https://example.invalid/team/app.git",
+                    "https://secret@example.invalid/git/team/app.git",
+                    "https://example.invalid/git/team/app.git?token=secret"):
+            self.git("remote", "set-url", "origin", url)
+            self.assertNotIn("[Y/n]", self.interactive_login([("GitBucket URL:", "")], 2))
+        self.git("remote", "set-url", "origin", self.url+"/git/team/app.git")
+        self.git("remote", "set-url", "--add", "origin", self.url+"/git/team/other.git")
+        self.assertNotIn("[Y/n]", self.interactive_login([("GitBucket URL:", "")], 2))
+        self.assertFalse(self.http.calls)
+
     def test_http_opt_in(self):
         # Route a non-loopback URL to the local mock without external DNS or traffic.
         url = "http://git.example.invalid:8080/gitbucket"

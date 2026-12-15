@@ -61,18 +61,48 @@ let private root (s:string) =
         u.AbsoluteUri.TrimEnd '/'
     | _ -> usage "Use an HTTP or HTTPS GitBucket URL without user information, query or fragment"
 
-let origin () =
+let private originUrl options =
     try
-        let code,remote = git ["remote";"get-url";"origin"]
-        if code<>0 then None else
-        let raw = remote.Trim()
+        let code,remote = git (["remote";"get-url"] @ options @ ["origin"])
+        if code<>0 then None else Some(remote.TrimEnd('\r','\n'))
+    with :? ComponentModel.Win32Exception -> None
+
+let origin () =
+    originUrl [] |> Option.bind (fun raw ->
         let url =
             if raw.Contains "://" then raw
             else Regex.Replace(raw,@"^(?:[^/@:]+@)?([^/:]+):(.+)$","ssh://$1/$2")
         match Uri.TryCreate(url,UriKind.Absolute) with
         | true,u when List.contains u.Scheme ["https";"http";"ssh"] -> Some u
-        | _ -> usage "Unsupported origin; specify GB_HOST and -R"
-    with :? ComponentModel.Win32Exception -> None
+        | _ -> usage "Unsupported origin; specify GB_HOST and -R")
+
+let private loginCandidate () =
+    // Only accept a single standard GitBucket fetch URL. Never echo the raw remote.
+    originUrl ["--all"] |> Option.bind (fun raw ->
+        match Uri.TryCreate(raw,UriKind.Absolute) with
+        | true,u when (u.Scheme="https" || u.Scheme="http") && u.UserInfo="" &&
+                      u.Query="" && u.Fragment="" && not (raw |> Seq.exists Char.IsControl) &&
+                      not (raw.Contains '\\') ->
+            let suffix = Regex.Match(u.AbsolutePath,@"/git/[^/]+/[^/]+\.git\z")
+            if suffix.Success then Some(root (u.GetLeftPart(UriPartial.Authority) + u.AbsolutePath.Substring(0,suffix.Index)))
+            else None
+        | _ -> None)
+
+let private prompt message =
+    eprintf "%s" message
+    let answer = Console.ReadLine()
+    check (not (isNull answer)) "Login cancelled"
+    answer.Trim()
+
+let private confirm message defaultYes =
+    let choices = if defaultYes then " [Y/n] " else " [y/N] "
+    match (prompt (message+choices)).ToLowerInvariant() with
+    | "" -> defaultYes
+    | "y" | "yes" -> true
+    | "n" | "no" -> false
+    | _ -> usage "Expected yes or no; login cancelled"
+
+let private interactive (a:Args) = not (a.Has "with-token" || Console.IsInputRedirected)
 
 let private repoFrom (u:Uri) (remote:Uri) =
     let parts = remote.AbsolutePath.Trim('/').Split('/')
@@ -109,8 +139,15 @@ let private select (a:Args) (roots:string list) =
         let url = root name
         if a.Has "url" || name.Contains "://" || a.Action="login" then url
         else roots |> List.tryFind(fun r -> (Uri r).Authority=(Uri url).Authority) |> Option.defaultValue url
+    | None when a.Action="login" ->
+        check (interactive a) "Specify --hostname, --url or GB_HOST for non-interactive login"
+        match loginCandidate() with
+        | Some url when confirm $"Detected GitBucket URL from origin: {url}\nUse this URL?" true -> url
+        | _ ->
+            let url = prompt "GitBucket URL: "
+            check (not (blank url)) "Login cancelled"
+            root url
     | None ->
-        check (a.Action<>"login") "Specify --hostname or --url"
         let matches =
             match origin() with
             | Some remote -> roots |> List.filter(fun r -> (repoFrom (Uri r) remote).IsSome)
@@ -158,8 +195,10 @@ let connect (a:Args) =
     let target = Uri url
     if target.Scheme="http" && not target.IsLoopback then
         if a.Kind="auth" && a.Action="login" then
-            check (a.Has "allow-http") "HTTP sends the token unencrypted. Use HTTPS or explicitly pass --allow-http to gb auth login"
             eprintfn "Warning: HTTP sends your token unencrypted to %s" url
+            if not (a.Has "allow-http") then
+                check (interactive a) "Use HTTPS or explicitly pass --allow-http to gb auth login"
+                check (confirm "Allow HTTP connection?" false) "Login cancelled"
         else
             check saved.IsSome "Use HTTPS or register this URL with gb auth login --allow-http. GB_TOKEN requires HTTPS outside loopback"
     let token,source =

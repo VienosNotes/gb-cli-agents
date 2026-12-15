@@ -89,6 +89,9 @@ let help kind action =
         check (not matches.IsEmpty) "Unknown command"
         for k,a,id,opts in matches do
             printfn "gb %s %s %s" k a id
+            if k="auth" && a="login" then
+                printfn "  With no host or GB_HOST, confirm a URL from origin or enter it interactively."
+                printfn "  With --with-token, specify --url, --hostname or GB_HOST."
             let names = opts.Split ' '
             for key,short,arg in options do
                 if Array.contains key names || (key="repo" && acceptsRepo k) then

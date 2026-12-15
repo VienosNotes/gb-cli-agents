@@ -76,6 +76,9 @@ git log -1 --pretty=%B | gb issue comment 42 -F -
 # ルートに設置された GitBucket に対話でログイン
 gb auth login --hostname git.example.jp
 
+# クローン済みのリポジトリで origin から推定した URL を確認
+gb auth login
+
 # サブディレクトリに設置された別の接続先に、標準入力から登録
 gb auth login --url https://dev.example.jp/gitbucket --with-token < token.txt
 
@@ -95,11 +98,13 @@ gb auth logout --hostname git.example.jp
 
 対話入力は端末上の `auth login` に限る。端末がなく `--with-token` もない場合は入力を待たずに終了する。`auth status` と `auth logout` は `--hostname` で登録先を選べる。初版は接続先ごとに 1 アカウントを保持し、別ユーザーでの再登録には先に logout を求める。
 
+ログイン先は `--url` または `--hostname`、次に `GB_HOST` を優先する。どちらもない対話時は `git remote get-url --all origin` の取得結果が単一の HTTP(S) URL で、末尾が `/git/OWNER/REPO.git` の場合に限り、その前の部分を候補として確認する。ユーザー情報、クエリ、フラグメントを含む URL は候補にしない。候補がない場合や拒否時は手入力を促し、空入力なら中止する。`--with-token` では推定せず、接続先の明示を必須とする。
+
 ### HTTP 接続の許可
 
 既定は HTTPS とし、ループバックでは HTTP も許可する。その他の HTTP 接続ではトークンと通信内容が平文で流れるため、次の条件を適用する。
 
-- `auth login` では毎回 `--allow-http` を必須とし、トークンを読み取る前に接続先と警告を標準エラーに出力する。URL にユーザー情報、クエリ、フラグメントを含めることはできない。
+- `auth login` はトークンを読み取る前に接続先と警告を標準エラーに出力する。`--allow-http` がなければ対話時は別途 HTTP の許可を求める（既定は拒否）。非対話時は `--allow-http` が必須。URL にユーザー情報、クエリ、フラグメントを含めることはできない。
 - ログイン成功後は、ポートと設置パスを含む登録済み URL に限り、保存した認証情報で接続できる。`auth logout` で登録を削除すると許可も失効する。
 - 匿名アクセスと `GB_TOKEN` による認証にはこの許可を適用しない。
 

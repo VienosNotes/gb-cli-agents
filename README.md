@@ -36,7 +36,15 @@ dotnet publish src/gb.fsproj -c Release -r linux-x64 --self-contained true -p:Pu
 
 GitBucket の **Account Settings → Applications** で個人アクセストークンを発行します。以下の URL と `team/app` は、ご自身の環境に置き換えてください。URL の末尾に `/api/v3` は不要です。
 
-インストールに使った `gb-cli-agents` ディレクトリを出て、リポジトリを保存したい場所で実行します。
+すでに GitBucket からクローンしている場合は、そのディレクトリで次のコマンドを実行します。
+
+```sh
+gb auth login
+```
+
+`origin` に `https://git.example.jp/gitbucket/git/team/app.git` のような URL が1つだけ登録されていると、`https://git.example.jp/gitbucket` が候補に表示されます。接続先を確認してからトークンを入力してください。候補を断った場合や SSH などで推定できない場合は、URL を手入力できます。
+
+これからクローンする場合は、リポジトリを保存したい場所で接続先を指定してログインします。
 
 ```sh
 # プロンプトにトークンを入力
@@ -140,12 +148,14 @@ gb issue view --help
 
 CI では `GB_TOKEN` をシークレットとして設定すると、`gb auth login` を省略できます。別の Git サーバーの作業ディレクトリから操作する場合は、`GB_HOST` と対象リポジトリの両方を指定してください。
 
+`auth login` は `--url` または `--hostname`、次に `GB_HOST` を優先します。`--with-token` で標準入力からトークンを渡す場合は、いずれかで接続先を明示してください。非対話時は `origin` から推定しません。
+
 `gb auth login` で登録したトークンは、Windows では資格情報マネージャーに、Linux・WSL・macOS では `~/.gb/credential` に**平文で保存**されます。`gb auth logout --hostname git.example.jp` でローカルの登録を削除できます。トークン自体の失効は GitBucket 側で行ってください。
 
 <details>
 <summary>HTTP のみのサーバーに接続する場合</summary>
 
-HTTP ではトークンと通信内容が暗号化されません。信頼できるネットワークで HTTPS を利用できない場合に限り、ログイン時に `--allow-http` を指定してください。
+HTTP ではトークンと通信内容が暗号化されません。信頼できるネットワークで HTTPS を利用できない場合に限り、対話時の確認に `y` と答えてください。Enter だけでは接続しません。非対話時は `--allow-http` が必要です（ループバックを除く）。
 
 ```sh
 gb auth login --url http://git.example.jp:8080 --allow-http
