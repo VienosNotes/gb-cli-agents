@@ -67,6 +67,9 @@ gb auth login --hostname git.example.jp
 # サブディレクトリに設置された別の接続先に、標準入力から登録
 gb auth login --url https://dev.example.jp/gitbucket --with-token < token.txt
 
+# HTTP のみの設置先を明示的に許可
+gb auth login --url http://git.example.jp:8080 --allow-http
+
 gb auth status --hostname git.example.jp
 gb auth logout --hostname git.example.jp
 ```
@@ -80,12 +83,20 @@ gb auth logout --hostname git.example.jp
 
 対話入力は端末上の `auth login` に限る。端末がなく `--with-token` もない場合は入力を待たずに終了する。`auth status` と `auth logout` は `--hostname` で登録先を選べる。初版は接続先ごとに 1 アカウントを保持し、別ユーザーでの再登録には先に logout を求める。
 
+### HTTP 接続の許可
+
+既定は HTTPS とし、ループバックでは HTTP も許可する。その他の HTTP 接続ではトークンと通信内容が平文で流れるため、次の条件を適用する。
+
+- `auth login` では毎回 `--allow-http` を必須とし、トークンを読み取る前に接続先と警告を標準エラーに出力する。URL にユーザー情報、クエリ、フラグメントを含めることはできない。
+- ログイン成功後は、ポートと設置パスを含む登録済み URL に限り、保存した認証情報で接続できる。`auth logout` で登録を削除すると許可も失効する。
+- 匿名アクセスと `GB_TOKEN` による認証にはこの許可を適用しない。
+
 ### 接続先とリポジトリの決定
 
 - 設定ファイルにはホスト、ベース URL、ユーザー名、Git の通信方式などの非機密情報だけを保存する。初版はホストとポートの組ごとに 1 つの設置先を登録する。API はベース URL 配下の `/api/v3` を使う。
 - 接続先は認証コマンドの明示指定、`GB_HOST`、登録済みの接続先と一致する origin、唯一の登録先の順に決める。origin が未登録・不一致の場合に別の登録先を推測しない。曖昧な場合は終了コード 2 で明示指定を促す。
-- リポジトリは `-R, --repo OWNER/REPO`、`GITBUCKET_REPO`、Git の origin の順で決める。HTTPS と SSH の remote に対応し、接続先が一致するときだけパスから推定する。認証コマンドにはリポジトリ指定は不要。
-- `GB_HOST` は登録済みホスト名または設置先の完全な HTTPS URL を受け付ける。未登録の CI 環境ではホスト名だけなら HTTPS のルートとする。CI のシークレット機能で `GB_TOKEN` を注入し、ログイン操作は省略する。
+- リポジトリは `-R, --repo OWNER/REPO`、`GITBUCKET_REPO`、Git の origin の順で決める。HTTPS、HTTP、SSH の remote に対応し、接続先が一致するときだけパスから推定する。認証コマンドにはリポジトリ指定は不要。
+- `GB_HOST` は登録済みホスト名または設置先の完全な URL を受け付ける。HTTP では上記の許可条件に従う。未登録の CI 環境ではホスト名だけなら HTTPS のルートとする。CI のシークレット機能で `GB_TOKEN` を注入し、ログイン操作は省略する。
 
 ```sh
 # CI で GB_TOKEN を注入済みの場合

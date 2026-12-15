@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
     def reply(self, *values):
         self.http.queue += [(200, value) for value in values]
 
-    def cli(self, *args, stdin="", code=0):
+    def cli(self, *args, stdin="", code=0, warning=None):
         result = subprocess.run([GB, *args], env=self.env, cwd=self.home, input=stdin,
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, code, (args, result.stderr, self.http.calls))
@@ -65,7 +65,10 @@ class Tests(unittest.TestCase):
         if code:
             self.assertFalse(result.stdout)
             return result.stderr
-        self.assertFalse(result.stderr, result.stderr)
+        if warning:
+            self.assertIn(warning, result.stderr)
+        else:
+            self.assertFalse(result.stderr, result.stderr)
         return result.stdout
 
     def git(self, *args):
@@ -190,6 +193,33 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(self.http.calls), 3)
         del self.env["GB_HOST"]
         self.cli("issue", "list", code=2)
+
+    def test_http_opt_in(self):
+        # Route a non-loopback URL to the local mock without external DNS or traffic.
+        url = "http://git.example.invalid:8080/gitbucket"
+        self.env.update(GB_HOST=url, http_proxy=self.url.split("/gitbucket")[0],
+                        no_proxy="", NO_PROXY="")
+        self.cli("auth", "status", code=2)
+        del self.env["GB_TOKEN"]
+        login = ("auth", "login", "--url", url, "--with-token")
+        self.assertIn("--allow-http", self.cli(*login, stdin="secret", code=2))
+        self.cli(*login, "--allow-http", "--help")
+        self.cli("auth", "login", "--url", url+"?x=1", "--allow-http", "--with-token",
+                 stdin="secret", code=2)
+        self.assertFalse(self.http.calls)
+        self.reply({"login": "alice"}, {"login": "alice"})
+        self.cli(*login, "--allow-http", stdin="secret", warning="unencrypted")
+        self.assertIn("alice", self.cli("auth", "status"))
+        self.cli(*login, stdin="secret", code=2)
+        self.env["GB_TOKEN"] = "secret"
+        self.cli("auth", "status", code=2)
+        del self.env["GB_TOKEN"]
+        self.env["GB_HOST"] = url+"/other"
+        self.cli("auth", "status", code=2)
+        self.env["GB_HOST"] = url
+        self.cli("auth", "logout")
+        self.cli("auth", "status", code=2)
+        self.assertEqual(self.http.calls, [("GET", url+"/api/v3/user", "token secret", None)] * 2)
 
     def test_login(self):
         del self.env["GB_TOKEN"]

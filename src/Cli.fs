@@ -10,11 +10,11 @@ let options = [
     "comment","c","TEXT"; "label","l","LABEL"; "assignee","a","LOGIN"; "milestone","m","TITLE"
     "base","B","BRANCH"; "head","H","BRANCH"; "comments","",""; "name-only","",""
     "due-on","","YYYY-MM-DD"; "target","","COMMIT_SHA"; "add-label","","LABEL"; "remove-label","","LABEL"
-    "hostname","","HOST"; "url","","URL"; "with-token","",""; "message","m","MESSAGE"; "help","h",""
+    "hostname","","HOST"; "url","","URL"; "with-token","",""; "allow-http","",""; "message","m","MESSAGE"; "help","h",""
 ]
 
 let commands = [
-    "auth","login","","hostname url with-token"
+    "auth","login","","hostname url with-token allow-http"
     "auth","status","","hostname"
     "auth","logout","","hostname"
     "issue","list","","limit state label assignee milestone json"
@@ -86,6 +86,7 @@ let help kind action =
                     let alias = if short="" then "" else "-" + short + ", "
                     printfn "  %s--%s %s" alias key arg
                     if key="json" then printfn "    comma-separated: %s" (fields k a)
+                    if key="allow-http" then printfn "    Allow this HTTP URL. The token will be sent unencrypted."
             let example =
                 match k,a with
                 | "auth","login" -> " --hostname git.example.jp"

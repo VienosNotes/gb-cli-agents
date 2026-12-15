@@ -79,10 +79,10 @@ let private save (entries:JsonObject) =
 let private root (s:string) =
     let url = if s.Contains "://" then s else "https://" + s
     match Uri.TryCreate(url,UriKind.Absolute) with
-    | true,u when (u.Scheme="https" || (u.Scheme="http" && u.IsLoopback))
+    | true,u when (u.Scheme="https" || u.Scheme="http")
                   && u.UserInfo="" && u.Query="" && u.Fragment="" && not (blank u.Host) ->
         u.AbsoluteUri.TrimEnd '/'
-    | _ -> usage "Use an HTTPS GitBucket URL without user information, query or fragment"
+    | _ -> usage "Use an HTTP or HTTPS GitBucket URL without user information, query or fragment"
 
 let origin () =
     try
@@ -164,6 +164,13 @@ let connect (a:Args) =
     let entries = if envToken.IsSome && not managing then JsonObject() else load()
     let url = select a entries
     let saved = entries[url]
+    let target = Uri url
+    if target.Scheme="http" && not target.IsLoopback then
+        if a.Kind="auth" && a.Action="login" then
+            check (a.Has "allow-http") "HTTP sends the token unencrypted. Use HTTPS or explicitly pass --allow-http to gb auth login"
+            eprintfn "Warning: HTTP sends your token unencrypted to %s" url
+        else
+            check (not (isNull saved)) "Use HTTPS or register this URL with gb auth login --allow-http. GB_TOKEN requires HTTPS outside loopback"
     let token,source =
         match envToken with
         | Some t when not managing ->

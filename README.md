@@ -23,7 +23,7 @@ dotnet publish src/gb.fsproj -c Release -r linux-x64 --self-contained true -p:Pu
 
 ## ログインと最初の操作
 
-GitBucket の Account Settings → Applications で個人アクセストークンを発行します。設置先の URL は `/api/v3` を付けずに指定します。HTTPS を使用してください。ローカルでのテスト用にループバックのみ HTTP も許可します。
+GitBucket の Account Settings → Applications で個人アクセストークンを発行します。設置先の URL は `/api/v3` を付けずに指定します。既定では HTTPS を使用し、ループバックのみ HTTP も許可します。
 
 ```sh
 gb auth login --url https://git.example.jp/gitbucket
@@ -36,6 +36,19 @@ gb issue list -R team/app -L 5
 CI では `GB_HOST` に設置先の完全な URL、`GB_TOKEN` にシークレットを設定します。この場合、通常操作では保存済みの認証情報を読み書きしません。公開情報の読み取りには匿名でも利用できます。
 
 対象は `-R OWNER/REPO`、`GITBUCKET_REPO`、登録先に対応する Git の origin の順で選びます。別の Git サーバーの clone 内で使うときは `GB_HOST` と `-R` を両方指定してください。
+
+### HTTP のみのサーバーに接続する場合
+
+**HTTP ではトークンと通信内容が暗号化されません。** 信頼できるネットワークで HTTPS を利用できない場合に限り、ログイン時に `--allow-http` を指定してください。以下は PowerShell で接続先を明示する例です。
+
+```powershell
+$env:GB_HOST = "http://git.example.jp:8080"
+gb auth login --url $env:GB_HOST --allow-http
+gb auth status
+gb issue list -R team/app -L 5
+```
+
+許可は登録した URL に限り、`gb auth logout` で解除されます。通常の操作ではフラグは不要です。再ログイン時は再度指定してください。`GB_TOKEN` を使う場合、ループバック以外では登録済みの接続先でも HTTPS が必要です。
 
 ## コマンド例
 
@@ -58,7 +71,7 @@ gb wiki view Home
 - `gb issue --help` で操作一覧、`gb issue view --help` で指定可能な JSON 項目を確認できます。`--json` はカンマ区切りの項目指定が必須です。jq はパイプで使う場合のみ必要です。
 - 本文は `-b TEXT`、`-F FILE`、標準入力の `-F -` から選択します。一覧は既定 10 件。終了コードは成功 0、通信・操作失敗 1、引数・設定エラー 2、認証失敗 4 です。
 - Issue の編集は既存ラベルの追加・解除に限定しています。PR 差分には両ブランチの履歴がある clone が必要です。タグ作成は `gb tag create v1.2 --target <40桁のSHA>` で軽量タグだけを扱います。
-- Wiki は実験的な機能です。既存の `<設置先>/git/OWNER/REPO.wiki.git` を一時 clone します。`gb wiki put Home -F Home.md -m '更新'` は対象の Markdown を置換して push します。Git 側の HTTPS 認証とコミット用のユーザー設定が必要です。
+- Wiki は実験的な機能です。既存の `<設置先>/git/OWNER/REPO.wiki.git` を一時 clone します。`gb wiki put Home -F Home.md -m '更新'` は対象の Markdown を置換して push します。Git 側の認証とコミット用のユーザー設定が必要です。
 - 詳細な設計と将来の候補は[仕様書](docs/spec.md)を参照してください。社内 GitBucket のバージョンや権限による差は実機での確認が必要です。
 
 ## エージェント用スキル
