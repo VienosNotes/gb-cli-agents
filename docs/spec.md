@@ -14,11 +14,17 @@
 
 「タグ」はコミットを指す Git タグと解釈する。課題の分類には GitBucket のラベルを使う。リリース記事・添付ファイルの管理、ブランチ操作、管理者向け機能は初版の対象外。
 
-### リポジトリの作成と取得
+### リポジトリの一覧・詳細・作成・取得
+
+- `gb repo list [OWNER] [-L COUNT] [--json FIELDS]` は本人なら引数を省略して `GET /user/repos`、所有者を明示した場合は `GET /users/{owner}/repos` を使う。サーバーの返却順に既定で最大 10 件表示する。
+- `gb repo view [OWNER/REPO] [--json FIELDS]` は位置引数、`GITBUCKET_REPO`、接続先に一致する origin の順で対象を決め、`GET /repos/{owner}/{repo}` を取得する。
+- 一覧の JSON は配列、詳細はオブジェクトで返す。共通のフィールドは `name`、`nameWithOwner`、`description`、`isPrivate`（真偽値）、`defaultBranchRef`（ブランチ名の文字列）、`url`、`cloneUrl`。
 
 - `gb repo create [OWNER/]NAME [--private|--public] [-d TEXT] [--add-readme] [--clone]` は [GitBucket のリポジトリ API](https://github.com/gitbucket/gitbucket/blob/master/src/main/scala/gitbucket/core/controller/api/ApiRepositoryControllerBase.scala) を使う。`GET /user` で本人を判定し、個人用は `POST /user/repos`、グループ用は `POST /orgs/{owner}/repos` を呼ぶ。既定は非公開で、README の初期化は明示した場合だけ行う。作成後に URL を表示し、`--clone` があれば続けて取得する。
 - `gb repo clone OWNER/REPO [DIRECTORY]` は選択された設置先の `/git/OWNER/REPO.git` を Git で取得し、保存先の絶対パスを表示する。既定の保存先は REPO。既存の空でないディレクトリには書き込まない。API トークンを Git に渡さない。
-- いずれも接続先は通常の選択に従い、対象のリポジトリ名は位置引数のみから決める。作成後の clone が失敗した場合はエラー終了し、作成済みのリポジトリを残す。
+- `create` と `clone` のリポジトリ名は位置引数のみから決める。作成後の clone が失敗した場合はエラー終了し、作成済みのリポジトリを残す。
+- `gb repo create [OWNER/]NAME --source DIR [--remote NAME] [--push]` はローカルの Git 作業ツリーのルートと remote 名（既定は `origin`）の未使用を事前確認する。`--clone`、`--add-readme` との併用は拒否する。`--remote` と `--push` は `--source` を必須とする。
+- `--push` はコミット済みのブランチがチェックアウトされていることを作成前に確認する。作成成功後に URL を表示して remote を追加し、指定時のみ同名のブランチに通常の push を行う。タグ、他ブランチ、サブモジュールは送信しない。既存の upstream 設定を維持する。remote 追加や push で失敗しても作成済みのものは削除せず、どの段階で失敗したかを示す。
 
 ## 2. 想定する作業
 
@@ -101,7 +107,7 @@ gb auth logout --hostname git.example.jp
 
 - 設定ファイルにはホスト、ベース URL、ユーザー名、Git の通信方式などの非機密情報だけを保存する。初版はホストとポートの組ごとに 1 つの設置先を登録する。API はベース URL 配下の `/api/v3` を使う。
 - 接続先は認証コマンドの明示指定、`GB_HOST`、登録済みの接続先と一致する origin、唯一の登録先の順に決める。origin が未登録・不一致の場合に別の登録先を推測しない。曖昧な場合は終了コード 2 で明示指定を促す。
-- リポジトリは `-R, --repo OWNER/REPO`、`GITBUCKET_REPO`、Git の origin の順で決める。HTTPS、HTTP、SSH の remote に対応し、接続先が一致するときだけパスから推定する。認証コマンドにはリポジトリ指定は不要。
+- `auth` と `repo` 以外では対象を `-R, --repo OWNER/REPO`、`GITBUCKET_REPO`、Git の origin の順で決める。HTTPS、HTTP、SSH の remote に対応し、接続先が一致するときだけパスから推定する。`repo` は第 1 節の位置引数を使う。
 - `GB_HOST` は登録済みホスト名または設置先の完全な URL を受け付ける。HTTP では上記の許可条件に従う。未登録の CI 環境ではホスト名だけなら HTTPS のルートとする。CI のシークレット機能で `GB_TOKEN` を注入し、ログイン操作は省略する。
 
 ```sh

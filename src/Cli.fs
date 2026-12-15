@@ -5,6 +5,7 @@ open System.IO
 open Common
 
 let options = [
+    "source","","DIR"; "remote","","NAME"; "push","",""
     "private","",""; "public","",""; "description","d","TEXT"; "add-readme","",""; "clone","",""
     "repo","R","OWNER/REPO"; "title","t","TITLE"; "body","b","TEXT"; "body-file","F","FILE|-"
     "limit","L","COUNT"; "state","s","open|closed|all"; "json","","FIELDS"
@@ -15,7 +16,9 @@ let options = [
 ]
 
 let commands = [
-    "repo","create","[OWNER/]NAME","private public description add-readme clone"
+    "repo","list","[OWNER]","limit json"
+    "repo","view","[OWNER/REPO]","json"
+    "repo","create","[OWNER/]NAME","private public description add-readme clone source remote push"
     "repo","clone","OWNER/REPO [DIRECTORY]",""
     "auth","login","","hostname url with-token allow-http"
     "auth","status","","hostname"
@@ -54,6 +57,7 @@ let fields kind action =
     let common = "number title state url body author assignees labels createdAt updatedAt"
     let comments = if action="view" then " comments" else ""
     match kind with
+    | "repo" -> "name nameWithOwner description isPrivate defaultBranchRef url cloneUrl"
     | "issue" -> common + " milestone" + comments
     | "pr" -> common + " baseRefName headRefName baseRefOid headRefOid merged" + comments
     | "milestone" -> "number title state url description dueOn openIssues closedIssues"
@@ -94,11 +98,16 @@ let help kind action =
                     if key="allow-http" then printfn "    Allow this HTTP URL. The token will be sent unencrypted."
                     if key="private" then printfn "    Create a private repository (default)."
                     if key="clone" then printfn "    Clone into NAME after creation using Git credentials."
+                    if key="source" then printfn "    Add a remote to an existing Git worktree root instead of cloning."
+                    if key="remote" then printfn "    Remote name for --source (default: origin)."
+                    if key="push" then printfn "    Push the current committed branch from --source."
             let example =
                 match k,a with
                 | "auth","login" -> " --hostname git.example.jp"
                 | "repo","create" -> " my-app --private --add-readme --clone"
                 | "repo","clone" -> " team/app ./local-app"
+                | "repo","list" -> " team -L 30 --json name,url"
+                | "repo","view" -> " team/app --json defaultBranchRef,isPrivate"
                 | "pr","create" -> " -B main -H fix -t Fix"
                 | "tag","create" -> " v1 --target <full-sha>"
                 | _,"create" -> " -t v1"
@@ -113,6 +122,7 @@ let help kind action =
                 | _ when id="N" -> " 1"
                 | _ -> ""
             printfn "  Example: gb %s %s%s" k a example
+            if k="repo" && a="create" then printfn "  Example: gb repo create my-app --source=. --remote=origin --push"
 
 let parse argv =
     let rec collect pos (flags:Map<string,string>) = function
@@ -149,7 +159,11 @@ let parse argv =
         for key in flags.Keys do
             check ((key="repo" && acceptsRepo kind) || Array.contains key (opts.Split ' ')) $"Unexpected --{key}"
         let clone = kind="repo" && action="clone"
-        check (pos.Length = (if id="" then 2 else 3) || (clone && pos.Length=4)) $"Usage: gb {kind} {action} {id} [options]"
+        let optional = kind="repo" && (action="view" || action="list")
+        check (pos.Length = (if id="" then 2 else 3) || (clone && pos.Length=4) || (optional && pos.Length=2)) $"Usage: gb {kind} {action} {id} [options]"
+        if optional && pos.Length=3 then check (not (blank (at 2))) "Empty repository or owner"
+        if has "remote" || has "push" then check (has "source") "--remote and --push require --source"
+        if has "source" then check (not (has "clone" || has "add-readme")) "Cannot combine --source with --clone or --add-readme"
         check (not (has "private" && has "public")) "Choose --private or --public"
         let ident = if id="N" then string (positive (at 2)) else at 2
         if has "state" then check (List.contains flags["state"] ["open";"closed";"all"]) "Expected open, closed or all"

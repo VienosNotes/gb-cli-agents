@@ -80,6 +80,78 @@ class Tests(unittest.TestCase):
         self.git("config", "--global", "user.name", "tester")
         self.git("config", "--global", "user.email", "test@example.org")
 
+    def test_repo_list_view(self):
+        repo = dict(name="app", full_name="team/app", description="説明", private=True,
+                    default_branch="main", html_url="web", clone_url="git")
+        self.reply([repo, dict(repo, name="other")], [repo], repo, repo, repo)
+        fields = "name,nameWithOwner,description,isPrivate,defaultBranchRef,url,cloneUrl"
+        row = dict(name="app", nameWithOwner="team/app", description="説明", isPrivate=True,
+                   defaultBranchRef="main", url="web", cloneUrl="git")
+        self.assertEqual(json.loads(self.cli("repo", "list", "-L", "1", "--json", fields)), [row])
+        self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/user/repos")
+        self.assertIn("team/app", self.cli("repo", "list", "team"))
+        self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/users/team/repos")
+        self.assertEqual(json.loads(self.cli("repo", "view", "--json", fields)), row)
+        self.env["GITBUCKET_REPO"] = "other/project"
+        self.assertIn("private", self.cli("repo", "view", "team/app"))
+        self.init()
+        self.git("remote", "add", "origin", self.url+"/git/team/app.git")
+        del self.env["GITBUCKET_REPO"]
+        self.assertIn("main", self.cli("repo", "view"))
+        self.assertEqual([c[1] for c in self.http.calls[-3:]], ["/gitbucket/api/v3/repos/team/app"]*3)
+        self.cli("repo", "view", "../app", code=2)
+        self.cli("repo", "list", "team/app", code=2)
+        del self.env["GB_TOKEN"]
+        self.cli("repo", "list", code=4)
+        self.reply([])
+        self.assertEqual(self.cli("repo", "list", "team", "--json", "name").strip(), "[]")
+
+    def test_repo_source_push(self):
+        self.init()
+        src = "existing project"
+        self.git("init", "-b", "feature/demo", src)
+        self.git("-C", src, "commit", "--allow-empty", "-m", "initial")
+        self.git("-C", src, "branch", "other")
+        self.git("-C", src, "tag", "-a", "v1", "-m", "test")
+        self.git("-C", src, "config", "push.followTags", "true")
+        self.git("-C", src, "remote", "add", "origin", "existing")
+        remote = self.home / "target.git"
+        self.git("init", "--bare", str(remote))
+        url = self.url + "/git/alice/app.git"
+        self.git("config", "--global", f"url.{remote.as_uri()}.insteadOf", url)
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        self.reply({"login": "alice"}, {"full_name": "alice/app", "html_url": "web"})
+        self.cli("repo", "create", "app", "--source="+src, "--remote=bucket", "--push")
+        self.assertEqual(self.git("-C", src, "config", "remote.origin.url"), "existing")
+        self.assertEqual(self.git("-C", src, "config", "remote.bucket.url"), url)
+        self.assertEqual(self.git("-C", str(remote), "show-ref"),
+                         self.git("-C", src, "rev-parse", "HEAD")+" refs/heads/feature/demo")
+        self.assertFalse(self.http.calls[-1][-1]["auto_init"])
+
+    def test_repo_source_preflight(self):
+        self.init()
+        (self.home / "sub").mkdir()
+        for flags in [("--push",), ("--remote", "test"), ("--source", "sub"),
+                      ("--source", "missing"), ("--source=.", "--remote=-bad"),
+                      ("--source=.", "--clone"), ("--source=.", "--add-readme"),
+                      ("--source=.", "--push")]:
+            self.cli("repo", "create", "app", *flags, code=2)
+        self.git("commit", "--allow-empty", "-m", "initial")
+        self.git("checkout", "--detach")
+        self.cli("repo", "create", "app", "--source=.", "--push", code=2)
+        self.assertFalse(self.http.calls)
+        self.reply({"login": "alice"}, {"full_name": "alice/app", "html_url": "web"})
+        self.cli("repo", "create", "app", "--source=.")
+        self.cli("repo", "create", "different", "--source=.", code=2)
+        self.assertEqual(len(self.http.calls), 2)
+        self.assertEqual(self.git("remote", "get-url", "origin"), self.url+"/git/alice/app.git")
+        self.git("checkout", "main")
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        self.reply({"login": "alice"}, {"full_name": "alice/new", "html_url": "web"})
+        self.assertIn("push failed", self.cli("repo", "create", "new", "--source=.", "--remote=second",
+                                               "--push", code=1, failure_stdout="web\n"))
+        self.assertEqual(self.git("remote", "get-url", "second"), self.url+"/git/alice/new.git")
+
     def test_repo_create(self):
         user = {"login": "alice"}
         personal = {"full_name": "alice/tool", "html_url": "web"}

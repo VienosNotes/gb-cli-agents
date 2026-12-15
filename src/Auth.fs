@@ -87,14 +87,19 @@ let private repoFrom (u:Uri) (remote:Uri) =
     let repo = parts[parts.Length-2..] |> String.concat "/" |> Uri.UnescapeDataString
     Some(Regex.Replace(repo,@"\.git$",""))
 
+let repoPath (s:string) =
+    let parts = s.Split '/'
+    check (parts.Length=2 && parts |> Array.forall(fun p -> not (blank p || p="." || p=".." || p.Contains '\\'))) "Expected OWNER/REPO"
+    parts |> Array.map escape |> String.concat "/"
+
 let repo (a:Args) api =
     let s =
         a.Opt "repo" |> Option.orElseWith(fun () -> env "GITBUCKET_REPO")
         |> Option.orElseWith(fun () -> origin() |> Option.bind (repoFrom (Uri api.Root)))
-        |> Option.defaultWith(fun () -> usage "Specify -R OWNER/REPO for this host")
-    let parts = s.Split '/'
-    check (parts.Length=2 && parts |> Array.forall(fun p -> not (blank p || p="." || p=".." || p.Contains '\\'))) "Expected OWNER/REPO"
-    parts |> Array.map escape |> String.concat "/"
+        |> Option.defaultWith(fun () ->
+            if a.Kind="repo" then usage "Specify gb repo view OWNER/REPO for this host"
+            usage "Specify -R OWNER/REPO for this host")
+    repoPath s
 
 let private select (a:Args) (roots:string list) =
     check (not (a.Has "hostname" && a.Has "url")) "Choose --hostname or --url"

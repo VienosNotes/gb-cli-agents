@@ -12,6 +12,10 @@ let private project (node:JsonNode) key =
     match key with
     | "state" -> str ((get key node).ToUpperInvariant())
     | "url" -> field "html_url" node
+    | "nameWithOwner" -> field "full_name" node
+    | "isPrivate" -> field "private" node
+    | "defaultBranchRef" -> field "default_branch" node
+    | "cloneUrl" -> field "clone_url" node
     | "author" -> field "user" node |> field "login"
     | "assignees" | "labels" ->
         let sub = if key="labels" then "name" else "login"
@@ -44,6 +48,17 @@ let private display (a:Args) rows =
                 keys |> List.map (fun k -> Regex.Replace(text k,@"[\r\n\t]+"," "))
                 |> List.filter (blank >> not) |> String.concat "\t" |> printfn "%s"
             match a.Kind with
+            | "repo" ->
+                let visibility =
+                    match text "isPrivate" with
+                    | "true" -> "private"
+                    | "false" -> "public"
+                    | _ -> "unknown"
+                printf "%s\t" visibility
+                line ["nameWithOwner";"defaultBranchRef";"description"]
+                if not listing then
+                    line ["url"]
+                    line ["cloneUrl"]
             | "tag" -> line ["name";"sha"]
             | "label" -> line ["name";"color"]
             | "wiki" when listing -> line ["name"]
@@ -277,21 +292,53 @@ let private wiki (a:Args) api repo =
     finally
         deleteWikiClone temp
 
-let private repository (a:Args) api =
-    let valid (part:string) =
-        Regex.IsMatch(part,@"\A[A-Za-z0-9+_.-]+\z") && part<>"." && part<>".." &&
-        not (part.EndsWith(".git",StringComparison.OrdinalIgnoreCase))
+let private validRepoPart (part:string) =
+    Regex.IsMatch(part,@"\A[A-Za-z0-9+_.-]+\z") && part<>"." && part<>".." &&
+    not (part.EndsWith(".git",StringComparison.OrdinalIgnoreCase))
+
+// Validate the local repository before creating anything on the server.
+let private prepareSource (a:Args) (source:string) =
+    let dir = Path.GetFullPath source
+    let remote = defaultArg (a.Opt "remote") "origin"
+    check (Directory.Exists dir) "Source directory does not exist"
+    let run = gitAt dir
+    let code,prefix = run ["rev-parse";"--show-prefix"]
+    check (code=0 && prefix.TrimEnd('\r','\n')="" &&
+           (run ["rev-parse";"--is-inside-work-tree"] |> snd).Trim()="true")
+          "--source must be the root of an existing Git worktree"
+    check (Regex.IsMatch(remote,@"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z") &&
+           fst (run ["check-ref-format";"refs/remotes/"+remote+"/HEAD"])=0) "Invalid remote name"
+    let code,remotes = run ["remote"]
+    check (code=0 && not (remotes.Split('\n','\r') |> Array.contains remote)) $"Cannot add remote {remote}; check existing remotes"
+    let branch =
+        if not (a.Has "push") then None else
+        let code,head = run ["symbolic-ref";"--quiet";"HEAD"]
+        check (code=0 && head.StartsWith("refs/heads/") &&
+               fst (run ["rev-parse";"--verify";"HEAD^{commit}"])=0)
+              "--push requires a checked-out branch with a commit"
+        Some(head.TrimEnd('\r','\n'))
+    fun url ->
+        if fst (run ["remote";"add";remote;url])<>0 then
+            fail 1 $"Repository created, but adding remote {remote} failed; check git remote -v"
+        match branch with
+        | None -> ()
+        | Some refName ->
+            if fst (run ["push";"--no-follow-tags";"--recurse-submodules=no";remote;refName+":"+refName])<>0 then
+                fail 1 $"Repository created and remote {remote} added, but push failed; check Git credentials and retry git push {remote} HEAD"
+
+let private createOrClone (a:Args) api =
     let owner,name =
         match a.Id.Split('/') with
-        | [|name|] when a.Action="create" && valid name -> None,name
-        | [|owner;name|] when valid owner && valid name -> Some owner,name
+        | [|name|] when a.Action="create" && validRepoPart name -> None,name
+        | [|owner;name|] when validRepoPart owner && validRepoPart name -> Some owner,name
         | _ -> usage "Expected [OWNER/]NAME for create or OWNER/REPO for clone"
     let destination = defaultArg a.Directory name
     if a.Action="create" then
         check (name.Length<=100 && not (name.StartsWith "_" || name.StartsWith "-" ||
                name.EndsWith(".wiki",StringComparison.OrdinalIgnoreCase))) "Invalid GitBucket repository name"
+    let gitUrl fullName = api.Root + "/git/" + fullName + ".git"
     let clone fullName =
-        let url = api.Root + "/git/" + fullName + ".git"
+        let url = gitUrl fullName
         let code,_ = gitAt Environment.CurrentDirectory ["clone";"--";url;destination]
         if code<>0 then
             let prefix = if a.Action="create" then "Repository created, but clone failed" else "Clone failed"
@@ -304,9 +351,10 @@ let private repository (a:Args) api =
     if a.Action="clone" then clone a.Id
     else
         if api.Token.IsNone then fail 4 "Run gb auth login before creating a repository"
+        let attach = a.Opt "source" |> Option.map (prepareSource a)
         let login = request api "GET" "/user" null |> required "login"
         let account = defaultArg owner login
-        check (valid account) "Invalid repository owner"
+        check (validRepoPart account) "Invalid repository owner"
         let path = if account=login then "/user/repos" else $"/orgs/{escape account}/repos"
         let payload = json [
             "name",str name
@@ -319,6 +367,23 @@ let private repository (a:Args) api =
             fail 1 "Cannot confirm repository creation; check the name and GitBucket before retrying"
         printfn "%s" (get "html_url" created)
         if a.Has "clone" then clone fullName
+        attach |> Option.iter (fun add -> add (gitUrl fullName))
+
+let private repository (a:Args) api =
+    match a.Action with
+    | "list" ->
+        let path =
+            if a.Id="" then
+                if api.Token.IsNone then fail 4 "Run gb auth login or specify gb repo list OWNER"
+                "/user/repos"
+            else
+                check (validRepoPart a.Id) "Expected an owner name"
+                $"/users/{escape a.Id}/repos"
+        request api "GET" path null |> items |> List.truncate a.Limit |> display a
+    | "view" ->
+        let repo = if a.Id="" then Auth.repo a api else Auth.repoPath a.Id
+        display a [request api "GET" ("/repos/"+repo) null]
+    | _ -> createOrClone a api
 
 let run (a:Args) api =
     if a.Kind="repo" then repository a api else

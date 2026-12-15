@@ -1,6 +1,6 @@
 ---
 name: gb
-description: GitBucket のリポジトリ作成・clone、Issue・PR の調査、レビュー、起票、コメント、状態変更や、ラベル・マイルストーン・タグ・Wiki の操作に CLI の gb を使う。GitBucket 上の作業や gb の利用を依頼されたときに適用する。
+description: GitBucket のリポジトリ一覧・詳細・作成・clone・既存プロジェクトの登録、Issue・PR の調査、レビュー、起票、コメント、状態変更や、ラベル・マイルストーン・タグ・Wiki の操作に CLI の gb を使う。GitBucket 上の作業や gb の利用を依頼されたときに適用する。
 ---
 
 # GitBucket を gb で操作する
@@ -12,9 +12,12 @@ description: GitBucket のリポジトリ作成・clone、Issue・PR の調査�
 - ループバック以外の HTTP 接続には、利用者が `gb auth login --url http://git.example.jp:8080 --allow-http` で登録した URL を使う。トークンが平文で流れるため、HTTPS の接続失敗時に自動で HTTP に切り替えない。`GB_TOKEN` ではループバック以外の HTTP 接続はできない。
 - 使い方に迷ったら `gb issue --help` や `gb pr view --help` のように該当階層だけ確認する。GitHub CLI のコマンドやオプションがすべて使えるとは限らない。
 
-## リポジトリを作成・取得する
+## リポジトリを調べる・登録する
 
+- `gb repo list [OWNER] -L 30 --json nameWithOwner,isPrivate,url` で候補を絞る。OWNER を省略すると本人の一覧になる。
+- `gb repo view [OWNER/REPO] --json nameWithOwner,defaultBranchRef,isPrivate,cloneUrl` で対象を確認する。省略時は `GITBUCKET_REPO`、origin の順に参照する。PR のベースには既定ブランチ名を確認して使う。
 - `gb repo create [OWNER/]NAME` は既定で非公開。自分以外の OWNER はグループとして扱う。公開を依頼された場合は `--public`、README 初期化は `--add-readme`、作成後の取得は `--clone` を使う。
+- 既存のローカルプロジェクトを登録するには `gb repo create NAME --source=. --remote=origin` を使う。先に作業ツリーのルート、remote、送信対象のブランチを確認する。既存の origin を残す場合は別名を選ぶ。履歴の送信も依頼された場合のみ `--push` を付ける。push だけ失敗した場合はリポジトリを再作成せず、追加済みの remote への push を再試行する。
 - `gb repo clone OWNER/REPO [DIRECTORY]` は Git の認証を使う。作成後の clone だけが失敗した場合は、作成を繰り返さず clone を再試行する。どちらも `-R` は使わない。
 
 ## 必要な情報だけ取得する

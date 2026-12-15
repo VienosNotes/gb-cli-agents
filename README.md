@@ -1,6 +1,6 @@
 # gb
 
-GitBucket の Issue と PR をターミナル、エージェント、Git フックから扱う F# / .NET 10 製 CLI。必要な情報だけをテキストまたは JSON で取得できます。
+GitBucket のリポジトリ、Issue、PR をターミナル、エージェント、Git フックから扱う F# / .NET 10 製 CLI。必要な情報だけをテキストまたは JSON で取得できます。
 
 ## ビルド
 
@@ -39,7 +39,7 @@ Windows の別ユーザーで動くサンドボックスからは本人の登録
 
 CI では `GB_HOST` に設置先の完全な URL、`GB_TOKEN` にシークレットを設定します。この場合、通常操作では保存済みの認証情報を読み書きしません。公開情報の読み取りには匿名でも利用できます。
 
-対象は `-R OWNER/REPO`、`GITBUCKET_REPO`、登録先に対応する Git の origin の順で選びます。別の Git サーバーの clone 内で使うときは `GB_HOST` と `-R` を両方指定してください。
+Issue や PR などの対象は `-R OWNER/REPO`、`GITBUCKET_REPO`、登録先に対応する Git の origin の順で選びます。別の Git サーバーの clone 内で使うときは `GB_HOST` と `-R` を両方指定してください。`gb repo` は下記の位置引数を使います。
 
 ### HTTP のみのサーバーに接続する場合
 
@@ -53,6 +53,21 @@ gb issue list -R team/app -L 5
 ```
 
 許可は登録した URL に限り、`gb auth logout` で解除されます。通常の操作ではフラグは不要です。再ログイン時は再度指定してください。`GB_TOKEN` を使う場合、ループバック以外では登録済みの接続先でも HTTPS が必要です。
+
+## リポジトリの一覧と詳細
+
+```sh
+gb repo list
+gb repo list team -L 30 --json nameWithOwner,description,isPrivate,url
+gb repo view team/app
+gb repo view --json defaultBranchRef,cloneUrl
+```
+
+`repo list` は自分のリポジトリを既定で最大 10 件表示します。ユーザー名やグループ名を指定すると、その所有者の閲覧可能なリポジトリを表示します。`-L` で上限を変更できます。
+
+`repo view` は指定した `OWNER/REPO` の詳細を表示します。省略すると `GITBUCKET_REPO`、現在の clone の origin の順で対象を決めます。別の Git サーバーの clone 内で使う場合は、`GB_HOST` と `OWNER/REPO` を明示してください。
+
+どちらも `--json` で `name`、`nameWithOwner`、`description`、`isPrivate`、`defaultBranchRef`、`url`、`cloneUrl` を選べます。`defaultBranchRef` は `main` などの文字列です。
 
 ## リポジトリの作成と clone
 
@@ -71,6 +86,20 @@ gb repo clone team/app ./local-app
 `create` は既定で非公開（`--private`）です。`--public` を指定した場合だけ公開します。`--add-readme` を省略すると空のリポジトリを作成します。所有者を省略するか自分のログイン名を指定すると個人用、それ以外はグループ用です。
 
 両コマンドとも対象は位置引数で指定し、`-R` と `GITBUCKET_REPO` は使いません。接続先を明示するときは `GB_HOST` を設定してください。作成には API の認証、clone には Git 側の認証を使います。保存先には新規または空のディレクトリを指定できます。作成後に clone だけ失敗した場合は、表示された URL を確認して `gb repo clone OWNER/REPO` で再試行してください。
+
+### 既存のローカルリポジトリを GitBucket に登録する
+
+```sh
+# 現在の Git 作業ツリーのルートで実行。origin を追加し、現在のブランチを送信
+gb repo create my-app --source=. --remote=origin --push
+
+# 既存の origin を残し、別名の remote だけを追加
+gb repo create team/tool --source=./tool --remote=bucket
+```
+
+`--source` は Git 作業ツリーのルートを指定します。`--remote` の既定値は `origin` です。同名の remote がすでにある場合はサーバー上で作成する前に停止します。`--clone`、`--add-readme` とは併用できません。
+
+`--push` を付けた場合だけ、現在のブランチのコミット履歴を Git の認証で送信します。未コミットの変更、ほかのブランチ、タグは送りません。コミットがない場合や HEAD がブランチを指していない場合は作成前に停止します。push だけ失敗した場合、リポジトリと remote は残ります。接続先と現在のブランチを確認し、たとえば `git push origin HEAD` で再試行してください。
 
 ## コマンド例
 
