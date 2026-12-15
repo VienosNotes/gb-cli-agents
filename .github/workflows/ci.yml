@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: ./src/bin/Release/net10.0/gb
+          - os: windows-latest
+            binary: ./src/bin/Release/net10.0/gb.exe
+    env:
+      GB_TEST_BINARY: ${{ matrix.binary }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.13'
+
+      - name: Build
+        run: dotnet build gb.slnx --configuration Release
+
+      - name: Verify embedded commit
+        shell: bash
+        run: |
+          version=$("$GB_TEST_BINARY" --version)
+          echo "$version"
+          [[ "$version" == *"($GITHUB_SHA)"* ]]
+
+      - name: Test Wiki operations and cleanup
+        run: dotnet fsi tests/wiki.fsx "${{ matrix.binary }}"
+
+      - name: Test CLI on Linux
+        if: runner.os == 'Linux'
+        run: python tests/test_gb.py -v
+
+      - name: Test Windows Credential Manager
+        if: runner.os == 'Windows'
+        run: dotnet fsi tests/windows-credentials.fsx "${{ matrix.binary }}"

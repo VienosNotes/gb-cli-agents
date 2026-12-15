@@ -1,5 +1,7 @@
 # gb — GitBucket CLI
 
+[![CI](https://github.com/VienosNotes/gb-cli-agents/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/VienosNotes/gb-cli-agents/actions/workflows/ci.yml)
+
 [GitBucket](https://github.com/gitbucket/gitbucket) のリポジトリ、Issue、プルリクエストをターミナルから操作できる CLI です。GitHub CLI（`gh`）に似たコマンドで、Issue の検索から PR の作成、差分の確認まで進められます。
 コーディングエージェントから GitBucket を気分よく操作するために作りました。
 
