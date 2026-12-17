@@ -19,7 +19,7 @@ description: GitBucket のリポジトリ一覧・詳細・作成・clone・既�
 
 ## リポジトリを調べる・登録する
 
-- `gb repo list [OWNER] -L 30 --json nameWithOwner,isPrivate,url` で候補を絞る。OWNER 省略時は本人の一覧を取得する。GitBucket 側の制約で 404 になる場合は、`gb auth status` でログイン名を確認し、`gb repo list LOGIN` と明示する。
+- `gb repo list [OWNER] -L 30 --json nameWithOwner,isPrivate,url` で候補を絞る。OWNER 省略時は本人の一覧を取得する。
 - `gb repo view [OWNER/REPO] --json nameWithOwner,defaultBranchRef,isPrivate,cloneUrl` で対象を確認する。省略時は `GITBUCKET_REPO`、origin の順に参照する。PR のベースには既定ブランチ名を確認して使う。
 - `gb repo create [OWNER/]NAME` は既定で非公開。自分以外の OWNER はグループとして扱う。公開を依頼された場合は `--public`、README 初期化は `--add-readme`、作成後の取得は `--clone` を使う。
 - 既存のローカルプロジェクトを登録するには `gb repo create NAME --source=. --remote=origin` を使う。先に作業ツリーのルート、remote、送信対象のブランチを確認する。既存の origin を残す場合は別名を選ぶ。履歴の送信も依頼された場合のみ `--push` を付ける。push だけ失敗した場合はリポジトリを再作成せず、追加済みの remote への push を再試行する。
@@ -43,10 +43,14 @@ gb pr list --json number,title | jq -r '.[].title'
 
 - 本文は `-b TEXT`、`-F FILE`、標準入力の `-F -` から選ぶ。例として `gb pr comment 57 -F review.md` を使える。
 - `gb pr create -B main -H fix/42 -t '修正' -F pr.md` のように、マージ先と push 済みの作業ブランチを明示する。PR マージは未対応。
-- `gb pr edit` はサーバーによって本文だけの変更が反映されない、またはタイトルだけの変更で本文が失われる場合がある。既知の該当環境では Web 画面での編集を案内する。CLI で編集する場合は前後に `gb pr view N --json title,body` で未変更の項目も確認する。終了コード 0 でも不一致なら再送を止めて申告する。
 - 担当者の指定は `gb issue create -a LOGIN` で起票時に行う。既存 Issue の担当者・タイトル・本文・マイルストーンの変更は Web 画面を案内する。
 - `issue edit` は既存ラベルの `--add-label` または `--remove-label` に限定される。Issue の close と reopen は `-c '理由'` が必須で、コメントも投稿される。PR の close と reopen には `-c` を付けない。
 - `gb label list`、`gb milestone list`、`gb tag list` で対象を確認できる。`wiki put` はページ全体を置換して Git で push する。先に `wiki view` で既存内容を確認する。
+
+## GitBucket のバージョンに依存する既知の問題
+
+- `gb repo list` は 4.48.0 でオーナーを省略すると 404 になる。該当する場合は `gb auth status` でログイン名を確認し、`gb repo list LOGIN` と明示する。
+- `gb pr edit` は 4.48.0 などで本文だけの変更が反映されず、タイトルだけの変更で本文が失われるおそれがある。該当環境では Web 画面での編集を案内する。CLI で編集する場合は前後に `gb pr view N --json title,body` で両方を確認する。終了コード 0 でも不一致なら再送を止めて申告する。
 
 ## 誤操作と異常結果を必ず申告する
 
