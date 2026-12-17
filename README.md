@@ -83,6 +83,8 @@ gb repo create my-app --add-readme --clone
 gb repo create team/tool --source=./tool --remote=origin --push
 ```
 
+`gb repo list` でオーナーを省略すると、ログイン中のユーザーのリポジトリを取得します。GitBucket のバージョンによっては[この API が 404 を返します](https://github.com/gitbucket/gitbucket/wiki/API-WebHook)。その場合は `gb repo list OWNER` の `OWNER` に自分のログイン名または対象のグループ名を指定してください。
+
 新規リポジトリは**既定で非公開**です。公開する場合は `--public` を指定します。名前に `team/` のようなグループ名を付けると、そのグループに作成できます。
 
 `--source` には Git 作業ツリーのルートを指定します。既存の `origin` を残す場合は `--remote=bucket` など別の名前を使ってください。`--push` を省略すると、リポジトリの作成と remote の追加だけを行います。
@@ -97,6 +99,8 @@ gb issue edit 42 --add-label confirmed
 gb issue close 42 -c '修正を確認しました'
 ```
 
+担当者は起票時に `gb issue create -t '空入力で保存に失敗する' -a LOGIN` で指定できます。`gb issue edit` は既存ラベルの追加・解除のみ対応しています。作成後の担当者、タイトル、本文、マイルストーンの変更には GitBucket の Web 画面を使ってください。
+
 Issue や PR の本文は `-b '本文'` で直接入力するほか、`-F ファイル名` でファイルから、`-F -` で標準入力から読み込めます。
 
 ### プルリクエスト
@@ -109,6 +113,8 @@ gb pr comment 57 -b '変更内容を確認しました'
 ```
 
 `-B` はマージ先、`-H` は変更を含むブランチです。`gb pr diff` は両ブランチの履歴を取得済みのローカルリポジトリで実行してください。
+
+GitBucket のバージョンによっては、`gb pr edit` で本文だけを送ると成功時の URL が出ても本文が変わらず、タイトルだけを送ると本文が消えるおそれがあります。該当する環境では Web 画面で編集してください。CLI で編集した場合は `gb pr view 57 --json title,body` で両方を確認できます。
 
 ### ラベル・マイルストーン・タグ・Wiki
 
