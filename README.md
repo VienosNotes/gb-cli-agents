@@ -83,7 +83,7 @@ gb repo create my-app --add-readme --clone
 gb repo create team/tool --source=./tool --remote=origin --push
 ```
 
-`gb repo list` でオーナーを省略すると、ログイン中のユーザーのリポジトリを取得します。GitBucket のバージョンによっては[この API が 404 を返します](https://github.com/gitbucket/gitbucket/wiki/API-WebHook)。その場合は `gb repo list OWNER` の `OWNER` に自分のログイン名または対象のグループ名を指定してください。
+`gb repo list` でオーナーを省略すると、ログイン中のユーザーのリポジトリを取得します。
 
 新規リポジトリは**既定で非公開**です。公開する場合は `--public` を指定します。名前に `team/` のようなグループ名を付けると、そのグループに作成できます。
 
@@ -114,8 +114,6 @@ gb pr comment 57 -b '変更内容を確認しました'
 
 `-B` はマージ先、`-H` は変更を含むブランチです。`gb pr diff` は両ブランチの履歴を取得済みのローカルリポジトリで実行してください。
 
-GitBucket のバージョンによっては、`gb pr edit` で本文だけを送ると成功時の URL が出ても本文が変わらず、タイトルだけを送ると本文が消えるおそれがあります。該当する環境では Web 画面で編集してください。CLI で編集した場合は `gb pr view 57 --json title,body` で両方を確認できます。
-
 ### ラベル・マイルストーン・タグ・Wiki
 
 | 操作 | コマンド |
@@ -145,6 +143,16 @@ gb --help
 gb repo --help
 gb issue view --help
 ```
+
+## GitBucket のバージョンに依存する既知の問題
+
+### オーナーを省略すると `gb repo list` が 404 を返す
+
+[GitBucket の API 一覧](https://github.com/gitbucket/gitbucket/wiki/API-WebHook)では、ログイン中のユーザーのリポジトリ一覧を取得する API について、4.48.0 での発生と 4.49.0 での修正が記載されています。該当する場合は `gb repo list OWNER` の `OWNER` に自分のログイン名または対象のグループ名を指定してください。
+
+### `gb pr edit` が成功しても本文が更新されない
+
+[GitBucket 4.48.0 の実装](https://github.com/gitbucket/gitbucket/blob/4.48.0/src/main/scala/gitbucket/core/service/PullRequestService.scala)では、本文だけを送ると URL が表示されても変更が反映されず、タイトルだけを送ると本文が消えるおそれがあります。該当する環境では Web 画面で編集してください。CLI で編集した場合は `gb pr view 57 --json title,body` で両方を確認できます。
 
 ## 認証と環境変数
 
