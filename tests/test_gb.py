@@ -92,12 +92,14 @@ class Tests(unittest.TestCase):
     def test_repo_list_view(self):
         repo = dict(name="app", full_name="team/app", description="説明", private=True,
                     default_branch="main", html_url="web", clone_url="git")
-        self.reply([repo, dict(repo, name="other")], [repo], repo, repo, repo)
+        self.reply({"login": "team"}, [repo, dict(repo, name="other")], [repo], repo, repo, repo)
         fields = "name,nameWithOwner,description,isPrivate,defaultBranchRef,url,cloneUrl"
         row = dict(name="app", nameWithOwner="team/app", description="説明", isPrivate=True,
                    defaultBranchRef="main", url="web", cloneUrl="git")
         self.assertEqual(json.loads(self.cli("repo", "list", "-L", "1", "--json", fields)), [row])
-        self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/user/repos")
+        self.assertEqual(self.http.calls, [
+            ("GET", "/gitbucket/api/v3/user", "token secret", None),
+            ("GET", "/gitbucket/api/v3/users/team/repos", "token secret", None)])
         self.assertIn("team/app", self.cli("repo", "list", "team"))
         self.assertEqual(self.http.calls[-1][1], "/gitbucket/api/v3/users/team/repos")
         self.assertEqual(json.loads(self.cli("repo", "view", "--json", fields)), row)
@@ -114,6 +116,13 @@ class Tests(unittest.TestCase):
         self.cli("repo", "list", code=4)
         self.reply([])
         self.assertEqual(self.cli("repo", "list", "team", "--json", "name").strip(), "[]")
+
+    def test_repo_list_owner_lookup_failure(self):
+        self.http.queue.append((401, {}))
+        self.cli("repo", "list", code=4)
+        self.reply({})
+        self.cli("repo", "list", code=1)
+        self.assertEqual([call[1] for call in self.http.calls], ["/gitbucket/api/v3/user"] * 2)
 
     def test_repo_source_push(self):
         self.init()

@@ -372,14 +372,15 @@ let private createOrClone (a:Args) api =
 let private repository (a:Args) api =
     match a.Action with
     | "list" ->
-        let path =
+        let owner =
             if a.Id="" then
                 if api.Token.IsNone then fail 4 "Run gb auth login or specify gb repo list OWNER"
-                "/user/repos"
-            else
-                check (validRepoPart a.Id) "Expected an owner name"
-                $"/users/{escape a.Id}/repos"
-        request api "GET" path null |> items |> List.truncate a.Limit |> display a
+                // Some servers return 404 for GET /user/repos even when the named route works.
+                request api "GET" "/user" null |> required "login"
+            else a.Id
+        check (validRepoPart owner) "Expected an owner name"
+        request api "GET" $"/users/{escape owner}/repos" null
+        |> items |> List.truncate a.Limit |> display a
     | "view" ->
         let repo = if a.Id="" then Auth.repo a api else Auth.repoPath a.Id
         display a [request api "GET" ("/repos/"+repo) null]

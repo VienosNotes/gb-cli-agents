@@ -16,7 +16,7 @@
 
 ### リポジトリの一覧・詳細・作成・取得
 
-- `gb repo list [OWNER] [-L COUNT] [--json FIELDS]` は本人なら引数を省略して `GET /user/repos`、所有者を明示した場合は `GET /users/{owner}/repos` を使う。サーバーの返却順に既定で最大 10 件表示する。
+- `gb repo list [OWNER] [-L COUNT] [--json FIELDS]` は `GET /users/{owner}/repos` を使う。OWNER 省略時は `GET /user` で取得した本人のログイン名を使う。サーバーの返却順に既定で最大 10 件表示する。
 - `gb repo view [OWNER/REPO] [--json FIELDS]` は位置引数、`GITBUCKET_REPO`、接続先に一致する origin の順で対象を決め、`GET /repos/{owner}/{repo}` を取得する。
 - 一覧の JSON は配列、詳細はオブジェクトで返す。共通のフィールドは `name`、`nameWithOwner`、`description`、`isPrivate`（真偽値）、`defaultBranchRef`（ブランチ名の文字列）、`url`、`cloneUrl`。
 
